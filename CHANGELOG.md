@@ -4,6 +4,7 @@ All notable changes to UGC Ad Builder. Format based on [Keep a Changelog](https:
 
 ## [Unreleased]
 ### Fixed
+- **"Cannot reach the server" after a quiet spell** (28 Nov 2026, after the M2 deploy): the live API scales to zero and took 27 s to wake with the M2 image, so the page's first requests failed. Now: a slim API image without ffmpeg (`--target api`, 484 MB instead of 1.11 GB), Cloud Run gen2 and the startup CPU boost (about 15 s); and the page retries reads quietly while the API wakes, wakes it with a safe read before any write (so a write is sent once), and shows "Waking up the server, a few seconds...".
 - The cleanup workflow sends an empty body: Cloud Run answers 411 to a POST with none, so every scheduled run would have failed (found on the M2 deploy).
 - From the real Sport theme check (28 Nov 2026, 0.0099 EUR, feedback-notes round 5): with no photo the writer may use only the brief's own product words (it invented grip dots, a cuff and left/right socks); ball control and kicks (dribbling, kicks, juggling, shots) are a Kling weak spot, and a weak-spot action the writer invented itself is sent back once to be rewritten, with no mark; the worker logs how many ideas the writer gave per scene and which suggestions the testimonial rule removed (counts and field names only).
 
