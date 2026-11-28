@@ -70,6 +70,56 @@ export class ApiError extends Error {
   }
 }
 
+// The live API scales to zero when unused, and waking it takes several seconds; meanwhile
+// Cloud Run may drop a request (the browser sees a network error). So reads are retried
+// quietly until the API answers, and before a write the API is woken with a safe read, so
+// the write itself is sent once and never twice. While waking, a 'ugc:waking' event lets
+// the page say so.
+const WAKE_LIMIT_MS = 60000;
+const AWAKE_FOR_MS = 5 * 60 * 1000; // after a recent answer, assume the API is still awake
+let lastAnswer = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const RETRY_STATUS = new Set([502, 503, 504]);
+
+function waking(on) {
+  try {
+    window.dispatchEvent(new CustomEvent('ugc:waking', { detail: on }));
+  } catch {
+    /* no window (tests) */
+  }
+}
+
+async function fetchRead(url, opts) {
+  const start = Date.now();
+  let pause = 1500;
+  let woke = false;
+  try {
+    for (;;) {
+      try {
+        const res = await fetch(url, opts);
+        if (!RETRY_STATUS.has(res.status) || Date.now() - start > WAKE_LIMIT_MS) return res;
+      } catch (err) {
+        if (Date.now() - start > WAKE_LIMIT_MS) throw err;
+      }
+      if (!woke) waking((woke = true));
+      await sleep(pause);
+      pause = Math.min(pause * 1.5, 5000);
+    }
+  } finally {
+    if (woke) waking(false);
+  }
+}
+
+async function wakeUp() {
+  if (Date.now() - lastAnswer < AWAKE_FOR_MS) return;
+  try {
+    const res = await fetchRead(`${BASE}/health`, { method: 'GET' });
+    if (res.ok) lastAnswer = Date.now();
+  } catch {
+    /* the write below reports the error */
+  }
+}
+
 async function request(path, { method = 'GET', json, form } = {}) {
   const headers = { 'X-Session-Id': sessionId() };
   const code = getAccessCode();
@@ -83,10 +133,16 @@ async function request(path, { method = 'GET', json, form } = {}) {
   }
   let res;
   try {
-    res = await fetch(`${BASE}${path}`, { method, headers, body });
+    if (method === 'GET') {
+      res = await fetchRead(`${BASE}${path}`, { method, headers });
+    } else {
+      await wakeUp();
+      res = await fetch(`${BASE}${path}`, { method, headers, body });
+    }
   } catch {
     throw new ApiError('Cannot reach the server. Check your connection and try again.', 0);
   }
+  lastAnswer = Date.now();
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new ApiError(errorText(data.detail), res.status);

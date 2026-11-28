@@ -566,3 +566,11 @@ select.ideas { margin-top: 6px; width: 100%; max-width: 100%; color: var(--text-
   .history-thumb { width: 52px; height: 70px; }
   .history-cost { grid-column: 2; }
 }
+
+/* "Waking up the server": the live API sleeps when unused (lib/api.js) */
+.waking-note {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50;
+  display: flex; gap: 8px; align-items: center; padding: 10px 16px; max-width: calc(100% - 32px);
+  border-radius: 999px; background: rgba(30, 27, 60, 0.95); border: 1px solid rgba(99, 102, 241, 0.5);
+  color: var(--text-primary); font-size: 0.9rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}

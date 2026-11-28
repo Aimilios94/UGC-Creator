@@ -78,3 +78,9 @@ jobs:
           docker run -d --name api -p 8080:8080 -e LLM_PROVIDER=mock -e MEDIA_PROVIDER=mock ugc-backend:ci
           for i in $(seq 1 30); do curl -fsS http://localhost:8080/health && exit 0; sleep 1; done
           docker logs api; exit 1
+      - name: The slim API image (no ffmpeg) starts and answers /health
+        run: |
+          docker build -f backend/Dockerfile --target api -t ugc-api:ci .
+          docker run -d --name api-slim -p 8081:8080 -e LLM_PROVIDER=mock -e MEDIA_PROVIDER=mock ugc-api:ci
+          for i in $(seq 1 30); do curl -fsS http://localhost:8081/health && exit 0; sleep 1; done
+          docker logs api-slim; exit 1

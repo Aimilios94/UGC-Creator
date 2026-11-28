@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Clapperboard, Settings2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Clapperboard, Loader2, Settings2 } from 'lucide-react';
 import { useCurrency, useHashRoute } from './lib/hooks';
 import { setCurrency } from './lib/money';
 import Landing from './pages/Landing';
@@ -63,6 +63,22 @@ function Footer() {
   );
 }
 
+// The live API sleeps when unused; while it wakes up (a few seconds), say so instead of an error.
+function WakingNote() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const onWaking = (e) => setOn(Boolean(e.detail));
+    window.addEventListener('ugc:waking', onWaking);
+    return () => window.removeEventListener('ugc:waking', onWaking);
+  }, []);
+  if (!on) return null;
+  return (
+    <div className="waking-note" role="status">
+      <Loader2 size={16} className="spin" aria-hidden="true" /> Waking up the server, a few seconds...
+    </div>
+  );
+}
+
 export default function App() {
   const route = useHashRoute();
   let page;
@@ -77,6 +93,7 @@ export default function App() {
   return (
     <div className="app">
       <Nav route={route} />
+      <WakingNote />
       <main className="main">{page}</main>
       <Footer />
     </div>
