@@ -116,16 +116,19 @@ python backend/scripts/put_secrets.py
 gcloud secrets add-iam-policy-binding fal-key   --member=serviceAccount:ugc-worker@ugc-ad-builder.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
 # (same for the other four pairs)
 
-# Image
+# Images: the full one (with ffmpeg) for the worker, the slim `api` stage (no ffmpeg, about 480 MB) for the API
 TAG=$(git rev-parse --short HEAD)
 IMAGE=europe-west4-docker.pkg.dev/ugc-ad-builder/ugc/backend:$TAG
+API_IMAGE=europe-west4-docker.pkg.dev/ugc-ad-builder/ugc/api:$TAG
 docker build -f backend/Dockerfile -t $IMAGE . && docker push $IMAGE
+docker build -f backend/Dockerfile --target api -t $API_IMAGE . && docker push $API_IMAGE
 
 # Worker job: 45-minute task timeout, 1 retry, one task
 gcloud run jobs deploy ugc-worker --image=$IMAGE --command=python --args=-m,app.worker   --tasks=1 --parallelism=1 --task-timeout=45m --max-retries=1 --memory=1Gi --cpu=1   --service-account=ugc-worker@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/worker.env.yaml   --set-secrets=FAL_KEY=fal-key:latest,DATABASE_URL=database-url:latest,OPENAI_API_KEY=openai-api-key:latest,SENTRY_DSN=sentry-dsn:latest
 
-# API service: scales to zero, at most 2 instances; no fal key (it never renders)
-gcloud run deploy ugc-api --image=$IMAGE --allow-unauthenticated   --min-instances=0 --max-instances=2 --memory=1Gi --cpu=1 --timeout=300   --service-account=ugc-api@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/api.env.yaml   --set-secrets=OPENAI_API_KEY=openai-api-key:latest,DATABASE_URL=database-url:latest,ACCESS_CODES=access-codes:latest,SENTRY_DSN=sentry-dsn:latest,ADMIN_TOKEN=admin-token:latest
+# API service: scales to zero, at most 2 instances; no fal key (it never renders). gen2 and the
+# startup CPU boost shorten the wake-up from zero (27 s with the full image on gen1, about 15 s now)
+gcloud run deploy ugc-api --image=$API_IMAGE --allow-unauthenticated   --min-instances=0 --max-instances=2 --memory=1Gi --cpu=1 --timeout=300   --execution-environment=gen2 --cpu-boost   --service-account=ugc-api@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/api.env.yaml   --set-secrets=OPENAI_API_KEY=openai-api-key:latest,DATABASE_URL=database-url:latest,ACCESS_CODES=access-codes:latest,SENTRY_DSN=sentry-dsn:latest,ADMIN_TOKEN=admin-token:latest
 
 # The API may start the worker job, without overrides, and nothing else
 gcloud run jobs add-iam-policy-binding ugc-worker   --member=serviceAccount:ugc-api@ugc-ad-builder.iam.gserviceaccount.com --role=roles/run.jobsExecutor
@@ -133,7 +136,7 @@ gcloud run jobs add-iam-policy-binding ugc-worker   --member=serviceAccount:ugc-
 
 Non-secret settings live in `deploy/gcp/api.env.yaml` and `deploy/gcp/worker.env.yaml`. Use those files rather than `--set-env-vars`: on Windows gcloud runs through `cmd`, which eats the `^` in gcloud's custom-delimiter syntax.
 
-A new release: build and push a new tag, then `gcloud run jobs update ugc-worker --image=$IMAGE` and `gcloud run deploy ugc-api --image=$IMAGE`.
+A new release: build and push both images with a new tag, then `gcloud run jobs update ugc-worker --image=$IMAGE` and `gcloud run deploy ugc-api --image=$API_IMAGE`. Waking from zero still takes about 15 s (the Python import is about 4 s of it; the rest is Cloud Run starting the container); the site waits and says "Waking up the server" meanwhile. Keeping one instance awake (`--min-instances=1`) would remove the wait for about 10–13 EUR a month.
 
 API: https://ugc-api-1002867777166.europe-west4.run.app (docs at `/docs`).
 
