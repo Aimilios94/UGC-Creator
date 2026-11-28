@@ -1,6 +1,6 @@
 # M2 — Full ads (design note)
 
-Status: **built and deployed** (backend live on Cloud Run since 28 Nov 2026; the site goes live with the M2 merge). Started 19 Nov 2026; last updated 28 Nov 2026. The plan is [§17, M2](../plan/ugc-v2-full-plan.md); this note records how it is built and what was decided on the way.
+Status: **complete, merged and live** (28 Nov 2026, PR #5, merge commit `68e6b54`). Started 19 Nov 2026; last updated 28 Nov 2026. The plan is [§17, M2](../plan/ugc-v2-full-plan.md); this note records how it is built and what was decided on the way.
 
 ## Done
 - **Task 0, CI maintenance ([D23](../../DECISIONS.md)):** `actions/checkout@v7`, `actions/setup-python@v7`, `actions/setup-node@v7`, every job on a pinned `ubuntu-24.04` runner (the image `ubuntu-latest` points to). The first run after the change was green with no annotations (commit `cab5768`).
@@ -66,7 +66,7 @@ Also before the M2 PR (all done):
 - ~~README and repo presentation~~ (28 Nov 2026: mock screenshots, a checked API example, GitHub description and topics).
 - ~~The M2 deploy~~ (28 Nov 2026, [SETUP "M2 deploy"](../SETUP.md)): Neon backed up locally, then the schema; the worker reads the OpenAI key; Sentry DSNs and the cleanup token in Secret Manager, GitHub and Vercel; caps 5 / 10 EUR and up to 20 shots live; image `0a07507`. Smoke runs on the live API: see "Live checks" below. The live site gets the M2 frontend with the merge.
 
-After the merge: run the `cleanup` workflow once by hand; fast-forward `v2` to `main`. Then the voice model replacement before 6 Jan 2027 (D26).
+After the merge (done 28 Nov 2026): the `cleanup` workflow ran by hand from `main` and answered 200; the live site serves M2; `v2` fast-forwarded to `main`. Next: the voice model replacement before 6 Jan 2027 (D26).
 
 ## Live checks (28 Nov 2026, the deployed API, real AI)
 - **Ad 1, no photo, Sport theme** ("StudGrip Pro Socks", football grip socks): storyboard in 65 s, done in 14 min; 3 scenes, 13 s, 1080×1920 and all 4 shapes, cover and 3 stills; the same player in every shot, the grip pads clearly shown, end card with the button. 1.08 EUR (text 0.014, pictures 0.109, clips 0.956). AI metadata on the files; no errors in Sentry.

@@ -21,7 +21,7 @@ Brief → Storyboard → Generate → Review → Launch kit → Performance. Fro
 | Milestone | What ships |
 | --- | --- |
 | M1 ✅ (live since 19 Nov 2026) | Brief, storyboard, approval, scene 1 image + video, cost cap, privacy notice, CI, deploy |
-| M2 (backend deployed 28 Nov 2026; the site goes live with the merge) | Full ads (1–5 scenes or up to 20 shots, continuous or separate): voiceover, captions, music, end card, every shape; ads with no product photo; themes; History with cost per step; Sentry; cleanup cron and "delete my data" |
+| M2 ✅ (live since 28 Nov 2026) | Full ads (1–5 scenes or up to 20 shots, continuous or separate): voiceover, captions, music, end card, every shape; ads with no product photo; themes; History with cost per step; Sentry; cleanup cron and "delete my data" |
 | M3 | AI judge, Hook Lab, Post Kit (texts, checklist, ZIP), ad policy check |
 | M4 (MVP) | Self-fix loop, evaluation harness, model comparison, sample-product demo, public demo under limits |
 | v2.1 | Performance page, Ad Review, EU rules page, Ask assistant, batch runs |
