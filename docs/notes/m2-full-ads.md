@@ -1,13 +1,13 @@
 # M2 — Full ads (design note)
 
-Status: **in progress** on `v2` (not deployed; production still runs M1). Started 19 Nov 2026; last updated 21 Nov 2026. The plan is [§17, M2](../plan/ugc-v2-full-plan.md); this note records how it is built and what was decided on the way.
+Status: **built and deployed** (backend live on Cloud Run since 28 Nov 2026; the site goes live with the M2 merge). Started 19 Nov 2026; last updated 28 Nov 2026. The plan is [§17, M2](../plan/ugc-v2-full-plan.md); this note records how it is built and what was decided on the way.
 
 ## Done
 - **Task 0, CI maintenance ([D23](../../DECISIONS.md)):** `actions/checkout@v7`, `actions/setup-python@v7`, `actions/setup-node@v7`, every job on a pinned `ubuntu-24.04` runner (the image `ubuntu-latest` points to). The first run after the change was green with no annotations (commit `cab5768`).
 - **Task 1, ruleset on `main` ([D23](../../DECISIONS.md)):** "main protection" (id `27687215`): force pushes and deletion blocked; the checks `frontend`, `backend` and `docker` required on an up-to-date branch; no reviews; no bypass. `v2` has no rules. Settings and commands: [SETUP](../SETUP.md#github-ci-and-the-ruleset-on-main).
 - **Before M2 (not a plan item):** the landing refresh in the v1 look and the Create page with "Soon" previews ([D24](../../DECISIONS.md), PR #4, merge commit `b9ee79e`).
-- **Spend limits for 3-scene ads ([D2](../../DECISIONS.md)):** 1.75 EUR per job, 4 EUR per day; live on Cloud Run as env vars.
-- **Item 1, campaign brief, brand kit, 3 scenes, testimonial rule ([D25](../../DECISIONS.md), 20 Nov 2026; on `v2`, not deployed):**
+- **Spend limits for 3-scene ads ([D2](../../DECISIONS.md)):** 1.75 EUR per job, 4 EUR per day on Cloud Run until the M2 deploy; 5 EUR per ad and 10 EUR per day since (D31).
+- **Item 1, campaign brief, brand kit, 3 scenes, testimonial rule ([D25](../../DECISIONS.md), 20 Nov 2026; deployed 28 Nov 2026):**
   - *Data:* `campaigns` (per session; created from the first ad's brief, later ads join by `campaign_id`), `brand_kits` (one per session: tone, colours, font, logo key), `variants` (A at approval, first hook; B/C in M3). `jobs.campaign_id` and `jobs.brand` (a snapshot of the kit when the brief was sent).
   - *API:* `POST /jobs` takes `campaign_id`, `campaign_name`, `use_brand_kit`; the brief takes `goal`, `theme`, `ad_type`. `GET /campaigns`; `GET`/`PUT /brand-kit`; `POST /brand-kit/logo`. `JobView` adds `campaign_id`, `brand`, `flags`, `variants`. Saving needs the access code; reading does not.
   - *Prompt:* goal, theme and ad type steer the angle; the brand tone wins over the theme; image and motion prompts never ask for lettering, logos or brand colours (compose adds them).
@@ -16,7 +16,7 @@ Status: **in progress** on `v2` (not deployed; production still runs M1). Starte
   - *UI:* Create page goal/theme/ad type/campaign/brand kit live (Soon tags removed); Generate step shows every scene's progress and clip.
   - *Checks:* 100 tests pass (39 new); lint and build clean; the flow checked in a browser on the mock stack.
 
-- **Item 2, compose, voiceover and music ([D26](../../DECISIONS.md), 20 Nov 2026; on `v2`, not deployed):**
+- **Item 2, compose, voiceover and music ([D26](../../DECISIONS.md), 20 Nov 2026; deployed 28 Nov 2026):**
   - *Order in the worker:* voice lines → image and video per scene → compose. A voice failure stops the job before any video is paid.
   - *Voice:* `providers/voice.py` (`openai` | `mock`), `gpt-4o-mini-tts`, voices marin/cedar/coral/onyx, tone from the brand kit. **OpenAI shuts the model down on 6 Jan 2027: choose and plug in a replacement before then.** Tokens estimated high; three lines cost well under a cent.
   - *Compose:* silent master (since D29: a 0.3 s blend at every cut; hold or speed up ≤1.15× when a line is longer than its clip); ratios cropped (keeps ≥75%) or fitted on a blurred copy; captions (bold 3-word chunks, clean subtitles, or off) and headlines laid out by us inside the safe zone and burned in by libass; logo top-left; 2 s end card; voice over the ducked music bed, −14 LUFS; AI metadata on every MP4 and JPEG; cover, stills, 4:5 carousel; output checks stored on variant A.
@@ -56,17 +56,22 @@ Status: **in progress** on `v2` (not deployed; production still runs M1). Starte
 ## Next (plan §17, M2)
 1. ~~Campaign brief and brand kit; 3 scenes; testimonial rule~~ (done above). Still "Soon" on the Create page: model preset (M4), Hook Lab (M3), email (M3).
 2. ~~`compose.py`, voiceover, music~~ (done above).
-3. Theme YAMLs for the five themes, with the football pack.
-4. Cost tracking for every billing unit, live cost ticker, History page.
+3. ~~Theme YAMLs for the five themes, with the football pack~~ (done; see CHANGELOG "Themes"; checked with the real AI, writer fixes after it).
+4. ~~Cost tracking for every billing unit, live cost ticker, History page~~ (done; see CHANGELOG "History and cost per step").
 5. ~~Sentry (backend and frontend, EU org, with the scrubber), the OpenAPI docs page~~ (done 28 Nov 2026: errors only; SDK collection off by category plus our scrubber; IP and location dropped in Sentry; test errors from the API and the browser checked clean). The curl example goes into the README with step "README and repo presentation". Production DSNs are set at the M2 deploy.
 6. ~~Token-protected cleanup endpoint on the GitHub Actions cron (retention and stale-job sweep) and "delete my data"~~ (done 28 Nov 2026, [D34](../../DECISIONS.md): `POST /admin/cleanup` with the sweep and 30-day retention of ads, brand kits, logos and campaigns; `.github/workflows/cleanup.yml`; `DELETE /my-data` and the Privacy page button, which waits while an ad is being made). The token is in `backend/.env` locally; Secret Manager and the GitHub secret at the M2 deploy.
 
-Also before the M2 PR:
-- The owner's own real-AI test of story first, the quick questions and the empty voiceover/on-screen text (local stack, results in the findings archive); fix what it shows.
-- Prompt-to-ad strategy ([D31](../../DECISIONS.md), `docs/plan/prompt-to-ad-strategy-plan.md`), phase 6 (phases 1–5 are done), before items 3–6: the image path, the no-photo route and the character reference. Also open: move and merge buttons on the paragraph split line.
-- The M2 deploy must also apply the new stage names (`slots`, `add_scenes`) and the `jobs.pending` column in `db/schema.sql`.
-- The M2 deploy (SETUP, "M2 deploy"): schema on Neon (now also `jobs.phase`, scene ids are in the storyboard JSON), worker access to the OpenAI key, `RENDER_SCENES`, the image with ffmpeg, then one paid smoke run, each with the owner's go. Deploying the new API changes what the live (M1) site talks to, so the M2 frontend must go live with it.
-- The voice model replacement before 6 Jan 2027 (D26).
+Also before the M2 PR (all done):
+- ~~The owner's real-AI test of story first, the quick questions and the empty lines; prompt-to-ad strategy phase 6 (the image path, the no-photo route, the character reference, [D33](../../DECISIONS.md)); move and merge on the paragraph split line~~.
+- ~~README and repo presentation~~ (28 Nov 2026: mock screenshots, a checked API example, GitHub description and topics).
+- ~~The M2 deploy~~ (28 Nov 2026, [SETUP "M2 deploy"](../SETUP.md)): Neon backed up locally, then the schema; the worker reads the OpenAI key; Sentry DSNs and the cleanup token in Secret Manager, GitHub and Vercel; caps 5 / 10 EUR and up to 20 shots live; image `0a07507`. Smoke runs on the live API: see "Live checks" below. The live site gets the M2 frontend with the merge.
+
+After the merge: run the `cleanup` workflow once by hand; fast-forward `v2` to `main`. Then the voice model replacement before 6 Jan 2027 (D26).
+
+## Live checks (28 Nov 2026, the deployed API, real AI)
+- **Ad 1, no photo, Sport theme** ("StudGrip Pro Socks", football grip socks): storyboard in 65 s, done in 14 min; 3 scenes, 13 s, 1080×1920 and all 4 shapes, cover and 3 stills; the same player in every shot, the grip pads clearly shown, end card with the button. 1.08 EUR (text 0.014, pictures 0.109, clips 0.956). AI metadata on the files; no errors in Sentry.
+- **Ad 2, the same brief with the AI's first suggested voiceover line and on-screen text in each scene:** done in 14.5 min; 14 s, all 4 shapes; the voiceover made on the live worker (0.0024 EUR), captions in time with it, the text at the top, the end card. 1.01 EUR. The clips drift from the scene text in places ([feedback round 6](../../feedback-notes.md)).
+- With these two runs every M2 "Done when" item is checked: the ad with voiceover, captions, end card and music in every shape (live), AI metadata (live), History with cost per stage in EUR, the sweep, retention and "delete my data" (tests and the mock stack; the live endpoint answers 200 with the token and 401 without; the cron starts from `main` after the merge).
 
 **Done when** (plan): a 3-scene ad with voiceover, captions, end card and music plays in its master ratio and every derived ratio that passes the safe-zone check; every export carries AI metadata; History shows cost per stage in EUR; a job killed mid-run is recovered or failed by the sweep within one cron interval; expired files are deleted; "delete my data" removes the session's jobs and files at once.
 

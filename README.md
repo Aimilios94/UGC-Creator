@@ -24,7 +24,7 @@
 | Milestone | State |
 | --- | --- |
 | **M1** — brief → storyboard you approve → a picture of your product → a 5 s clip (about 0.34 EUR) | Live |
-| **M2** — full ads | Built on the `v2` branch, tested on mock AI and in real-AI runs; not deployed yet |
+| **M2** — full ads | Live (deployed 28 Nov 2026, checked with real ads on the live stack) |
 | M3 – M6 — Post Kit, measured quality and the public demo (M4), then v2.1 | Planned |
 
 What M2 adds:
@@ -67,7 +67,7 @@ The full plan: [docs/plan/ugc-v2-full-plan.md](docs/plan/ugc-v2-full-plan.md).
 | Frontend | React 19 and Vite on Vercel |
 | Operations | Sentry, with personal data removed before sending; a GitHub Actions schedule for cleanup |
 
-Engineering points, each covered by tests (384 on `v2`):
+Engineering points, each covered by tests (384 of them):
 
 - **Spend can't run away.** Every paid step books its estimate against a per-ad cap and a daily limit before it starts, under a database lock. A model with no price can't be called. [D8, D9](DECISIONS.md)
 - **Nothing is paid twice.** The provider's prediction ID is saved when the job is sent. If the worker crashes, the job picks up the same render instead of paying again. Finished steps are skipped, and a media cache serves repeats for free.

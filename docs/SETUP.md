@@ -122,10 +122,10 @@ IMAGE=europe-west4-docker.pkg.dev/ugc-ad-builder/ugc/backend:$TAG
 docker build -f backend/Dockerfile -t $IMAGE . && docker push $IMAGE
 
 # Worker job: 45-minute task timeout, 1 retry, one task
-gcloud run jobs deploy ugc-worker --image=$IMAGE --command=python --args=-m,app.worker   --tasks=1 --parallelism=1 --task-timeout=45m --max-retries=1 --memory=1Gi --cpu=1   --service-account=ugc-worker@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/worker.env.yaml   --set-secrets=FAL_KEY=fal-key:latest,DATABASE_URL=database-url:latest
+gcloud run jobs deploy ugc-worker --image=$IMAGE --command=python --args=-m,app.worker   --tasks=1 --parallelism=1 --task-timeout=45m --max-retries=1 --memory=1Gi --cpu=1   --service-account=ugc-worker@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/worker.env.yaml   --set-secrets=FAL_KEY=fal-key:latest,DATABASE_URL=database-url:latest,OPENAI_API_KEY=openai-api-key:latest,SENTRY_DSN=sentry-dsn:latest
 
 # API service: scales to zero, at most 2 instances; no fal key (it never renders)
-gcloud run deploy ugc-api --image=$IMAGE --allow-unauthenticated   --min-instances=0 --max-instances=2 --memory=1Gi --cpu=1 --timeout=300   --service-account=ugc-api@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/api.env.yaml   --set-secrets=OPENAI_API_KEY=openai-api-key:latest,DATABASE_URL=database-url:latest,ACCESS_CODES=access-codes:latest
+gcloud run deploy ugc-api --image=$IMAGE --allow-unauthenticated   --min-instances=0 --max-instances=2 --memory=1Gi --cpu=1 --timeout=300   --service-account=ugc-api@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/api.env.yaml   --set-secrets=OPENAI_API_KEY=openai-api-key:latest,DATABASE_URL=database-url:latest,ACCESS_CODES=access-codes:latest,SENTRY_DSN=sentry-dsn:latest,ADMIN_TOKEN=admin-token:latest
 
 # The API may start the worker job, without overrides, and nothing else
 gcloud run jobs add-iam-policy-binding ugc-worker   --member=serviceAccount:ugc-api@ugc-ad-builder.iam.gserviceaccount.com --role=roles/run.jobsExecutor
@@ -145,14 +145,16 @@ Frontend: the Vercel project `ugc-creator` (root directory `frontend`, Vite). Se
 
 Every site that calls the API must be listed in `CORS_ORIGINS` in `deploy/gcp/api.env.yaml` (today: production and the `v2` preview), then applied with `gcloud run services update ugc-api --env-vars-file=deploy/gcp/api.env.yaml` plus the same `--set-secrets` as above.
 
-### M2 deploy (not run yet; each step with the owner's go)
+### M2 deploy (done 28 Nov 2026, each step with the owner's go)
+
+Run on 28 Nov 2026: a local `pg_dump` of Neon first (`C:\dev\backups`, never uploaded), then steps 1–6, image `0a07507`, API revision `ugc-api-00009`. The commands under "Deploy" above now carry the M2 secrets. Kept as the record:
 
 1. Apply the schema to Neon (`scripts/apply_schema.py`): new tables `campaigns`, `brand_kits`, `variants`; new stage, asset and cache kinds (including the `continuity` and `shorten` stages, D30, and the `slots` and `add_scenes` stages, D31); `jobs.phase` (D27); `jobs.pending` (the quick questions waiting for answers, D31). Scene ids, notes, continuity, the start/end notes and the slot filler's structure live in the storyboard JSON (no schema change).
 2. The worker now makes the voiceover, so it needs the OpenAI key: grant `ugc-worker` `roles/secretmanager.secretAccessor` on `openai-api-key` and add `OPENAI_API_KEY=openai-api-key:latest` to the job's `--set-secrets` ([D26](../DECISIONS.md)).
-3. Set `RENDER_SCENES: "5"` in both `deploy/gcp/*.env.yaml` (the most scenes rendered, D28; pinned to 1 until then, [D25](../DECISIONS.md)), build the image (it now installs ffmpeg) and update the job and the service. The new API changes what the live site talks to (pictures, then video), so the M2 frontend goes live with it.
-4. Sentry ([details below](#error-reports-sentry)): put the `ugc-api` DSN in Secret Manager as `sentry-dsn` and add `SENTRY_DSN=sentry-dsn:latest` to the `--set-secrets` of the service and the job; set `VITE_SENTRY_DSN` (the `ugc-web` DSN) in Vercel for Production and the `v2` Preview, then redeploy without build cache.
+3. Set `RENDER_SCENES: "20"` in both `deploy/gcp/*.env.yaml` (the most shots rendered, D32, as in code; the 5 EUR per-ad cap still applies; pinned to 1 until then, [D25](../DECISIONS.md)), build the image (it now installs ffmpeg) and update the job and the service. The new API changes what the live site talks to (pictures, then video), so the M2 frontend goes live with it.
+4. Sentry ([details below](#error-reports-sentry)): put the `ugc-api` DSN in Secret Manager as `sentry-dsn` and add `SENTRY_DSN=sentry-dsn:latest` to the `--set-secrets` of the service and the job; set `VITE_SENTRY_DSN` (the `ugc-web` DSN) in Vercel for Production and the `v2` Preview (`vercel env add VITE_SENTRY_DSN production --no-sensitive --yes`, value on stdin; a browser DSN is public by design), then redeploy without build cache.
 5. Cleanup ([D34](../DECISIONS.md)): generate the cleanup token (never printed), add it to Secret Manager as `admin-token` (accessor `ugc-api` only) and `ADMIN_TOKEN=admin-token:latest` to the service's `--set-secrets`, and set the same value as the GitHub Actions secret `ADMIN_TOKEN` (`gh secret set ADMIN_TOKEN < file`, then delete the file). After the merge, run the `cleanup` workflow once by hand (Actions tab) and check it answers 200.
-6. One paid smoke run of a full 3-scene ad (about 1.05 EUR), with the owner's go and limit.
+6. Paid smoke runs on the live API, with the owner's go and limit: a 3-scene football ad with no photo (1.08 EUR, all 4 shapes) and a second with a voiceover and on-screen text in every scene (see CHANGELOG). Found: Cloud Run answers 411 to a POST with no body, so the cleanup workflow sends `-d ''`.
 
 ### Error reports (Sentry)
 Sentry organization `aimilios-kamtsis` in the EU region (Frankfurt, `de.sentry.io`), projects `ugc-api` (FastAPI: the API and the worker, tagged `component`) and `ugc-web` (React). Errors only: no tracing, replay or logs, so the free plan is enough.

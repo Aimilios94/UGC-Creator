@@ -81,3 +81,14 @@ Local stack with the real AI (owner's go, 0.10 EUR limit, storyboards only, no p
 - **Sport theme, no story, no photo (job `1881f435`, writer only, 0.0099 EUR; pictures and video on mock):** the writer used the theme: the football pack's "matchday" hook reworked, not copied; a pitch at golden hour, handheld moves, punchy second-person lines; three hooks of three different formulas; no testimonial flags.
 - **Found, not caused by the themes:** (1) with no photo, the writer invented product details ("silicon grip dots across the sole, a low-profile elastic cuff, sold in pairs with a left/right fit") although the rule said not to; (2) it added ball moves of its own ("a quick dribble stop", "a sharp planted cut"), and scene 1 had him dribble while holding a sock; the weak-spot check only looked at the user's own actions; (3) no on-screen text ideas in any scene (the earlier real runs had them in every scene); the raw answer is not stored, so the cause is unknown.
 - **Fixes (owner's go, option A, free on mock):** a stricter no-photo rule (only the brief's own product words; the picture AI gets them separately); ball control and kicks are a weak spot, and the writer's own weak-spot actions are sent back once to be rewritten (no mark, as nobody chose them); a log line with the idea counts per scene and the suggestions the testimonial rule removes. To re-check live with the owner's go (about 0.01 EUR).
+
+## Round 6 — live checks after the M2 deploy (28 Nov 2026)
+
+Two real ads on the deployed API (Cloud Run, image `0a07507`), no photo, Sport theme, football grip socks ("StudGrip Pro Socks", a made-up product). 2.09 EUR in total, owner's go with a limit per ad.
+
+- **Ad 1, no lines (1.08 EUR, 13 s):** the same player in every shot, the grip pads clearly shown on the sole, clean cuts, end card with the button; all 4 shapes, cover and 3 stills; AI metadata on the files. No voiceover, as voiceover and on-screen text are empty by default (round 4).
+- **Ad 2, the AI's first suggested line and text in each scene (1.01 EUR, 14 s):** the voiceover is made on the live worker (3 lines, 0.0024 EUR) and is clear (mean −15.8 dB); captions follow it a few words at a time; the on-screen text sits at the top; end card and all 4 shapes. This closes the M2 "Done when" check for voice and captions on the live stack.
+- **Found (not fixed; candidates for the M3 judge and later work):**
+  - The clips drift from the scene text: scene 2 asked for a foot in a boot on wet grass and showed a sock on a bench with no boot; the "pitch edge" became an athletics track; "jogs toward the camera" became running away, in socks only.
+  - The scene 1 picture in ad 1 shows a bare foot next to the sock: fine for "putting them on", but a bare foot is a weak shot for a sock product.
+- **Deploy finding (fixed):** Cloud Run answers 411 to a POST with no body, so the scheduled cleanup would have failed every run; the workflow now sends an empty body.
