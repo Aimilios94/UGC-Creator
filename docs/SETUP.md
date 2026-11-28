@@ -14,6 +14,21 @@ Real providers are paid. Use them only on purpose, with keys in `backend/.env`:
 LLM_PROVIDER=openai MEDIA_PROVIDER=fal docker compose up
 ```
 
+### Local stack: tips and a paid test
+
+- **Frontend changes:** Vite inside Docker does not see file changes on a Windows bind mount. After editing `frontend/`, run `docker compose restart frontend`.
+- **Backend changes:** `docker compose up --build -d` rebuilds the API and worker.
+- **Mock pictures and clips:** with `MOCK_PREVIEW=true` (the default) a "generated" picture is your product photo fitted to the frame (marked as a test) and a clip is its picture with a slow push-in, so timing, captions, music and the end card can be judged for free. Tests use plain placeholders.
+- **Mock spend and the daily limit:** mock renders are priced like the real models (D14), so a day of local testing can reach the daily limit in the local database. Clear it (local database only) with `docker compose exec -T postgres psql -U postgres -d ugc -c "delete from llm_calls where provider = 'mock'"`.
+- **A paid test with the real AI (only with the owner's go and limit):** keys come from `backend/.env`; the access code is off locally.
+
+  ```bash
+  LLM_PROVIDER=openai MEDIA_PROVIDER=fal VOICE_PROVIDER=openai docker compose up -d
+  ```
+
+  The same variables must be passed again on every `docker compose up`, or the stack falls back to mock. The caps are 5 EUR per ad and 10 EUR per day (D31; add `DAILY_SPEND_LIMIT_EUR=...` for a lower limit on a test day). Real spend so far on the local stack: `docker compose exec -T postgres psql -U postgres -d ugc -c "select round(sum(coalesce(cost_usd, est_cost_usd))*0.91, 3) as eur from llm_calls where status in ('reserved','billed') and provider <> 'mock'"`.
+- **Findings archive (D31):** the local worker writes every test ad to `../ugc-archive` next to the repo (`C:\dev\ugc-archive`; set `UGC_ARCHIVE_DIR` for another folder): inputs, storyboard, the exact text each picture and clip got, all outputs, the frames before and after every cut, models, stages, cost and a `notes.md` checklist to fill in. It is outside the repo and never on Cloud Run. To add an older ad, run in the worker: `python -c "from app.worker import build_context; from app.config import get_settings; from app.services.archive import archive_job; print(archive_job(build_context(get_settings()), 'JOB_ID'))"`.
+
 ## Run the backend without Docker
 
 Python 3.12 with [uv](https://docs.astral.sh/uv/):
@@ -29,6 +44,16 @@ cp .env.example .env            # then fill in what you need; never commit .env
 ```
 
 Frontend: `cd frontend && npm install && npm run dev` (reads `VITE_API_BASE_URL`, default `http://localhost:8000`).
+
+The worker and the compose tests need **ffmpeg with libass** on PATH (the Docker image and CI install Debian/Ubuntu's `ffmpeg`; on Windows the gyan.dev "full" build works).
+
+### Music beds
+
+The five 30-second beds in `backend/app/music/` are cut from CC0 tracks (sources and licence: [MUSIC.md](MUSIC.md)). To recut them, download the five tracks from their Free Music Archive pages (free login) into a folder outside the repo and run `.venv/Scripts/python scripts/make_music_beds.py <folder>`. The originals are not committed.
+
+### Voice previews
+
+The four short voice previews in `backend/app/voices/` were made once with `.venv/Scripts/python scripts/make_voice_samples.py` (real voice model, paid: about 0.006 EUR; needs `OPENAI_API_KEY` in `backend/.env`). Run it again only to change the sample line or the voices.
 
 ## Tests
 
@@ -97,10 +122,10 @@ IMAGE=europe-west4-docker.pkg.dev/ugc-ad-builder/ugc/backend:$TAG
 docker build -f backend/Dockerfile -t $IMAGE . && docker push $IMAGE
 
 # Worker job: 45-minute task timeout, 1 retry, one task
-gcloud run jobs deploy ugc-worker --image=$IMAGE --command=python --args=-m,app.worker   --tasks=1 --parallelism=1 --task-timeout=45m --max-retries=1 --memory=1Gi --cpu=1   --service-account=ugc-worker@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/worker.env.yaml   --set-secrets=FAL_KEY=fal-key:latest,DATABASE_URL=database-url:latest
+gcloud run jobs deploy ugc-worker --image=$IMAGE --command=python --args=-m,app.worker   --tasks=1 --parallelism=1 --task-timeout=45m --max-retries=1 --memory=1Gi --cpu=1   --service-account=ugc-worker@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/worker.env.yaml   --set-secrets=FAL_KEY=fal-key:latest,DATABASE_URL=database-url:latest,OPENAI_API_KEY=openai-api-key:latest,SENTRY_DSN=sentry-dsn:latest
 
 # API service: scales to zero, at most 2 instances; no fal key (it never renders)
-gcloud run deploy ugc-api --image=$IMAGE --allow-unauthenticated   --min-instances=0 --max-instances=2 --memory=1Gi --cpu=1 --timeout=300   --service-account=ugc-api@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/api.env.yaml   --set-secrets=OPENAI_API_KEY=openai-api-key:latest,DATABASE_URL=database-url:latest,ACCESS_CODES=access-codes:latest
+gcloud run deploy ugc-api --image=$IMAGE --allow-unauthenticated   --min-instances=0 --max-instances=2 --memory=1Gi --cpu=1 --timeout=300   --service-account=ugc-api@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/api.env.yaml   --set-secrets=OPENAI_API_KEY=openai-api-key:latest,DATABASE_URL=database-url:latest,ACCESS_CODES=access-codes:latest,SENTRY_DSN=sentry-dsn:latest,ADMIN_TOKEN=admin-token:latest
 
 # The API may start the worker job, without overrides, and nothing else
 gcloud run jobs add-iam-policy-binding ugc-worker   --member=serviceAccount:ugc-api@ugc-ad-builder.iam.gserviceaccount.com --role=roles/run.jobsExecutor
@@ -120,6 +145,24 @@ Frontend: the Vercel project `ugc-creator` (root directory `frontend`, Vite). Se
 
 Every site that calls the API must be listed in `CORS_ORIGINS` in `deploy/gcp/api.env.yaml` (today: production and the `v2` preview), then applied with `gcloud run services update ugc-api --env-vars-file=deploy/gcp/api.env.yaml` plus the same `--set-secrets` as above.
 
+### M2 deploy (done 28 Nov 2026, each step with the owner's go)
+
+Run on 28 Nov 2026: a local `pg_dump` of Neon first (`C:\dev\backups`, never uploaded), then steps 1–6, image `0a07507`, API revision `ugc-api-00009`. The commands under "Deploy" above now carry the M2 secrets. Kept as the record:
+
+1. Apply the schema to Neon (`scripts/apply_schema.py`): new tables `campaigns`, `brand_kits`, `variants`; new stage, asset and cache kinds (including the `continuity` and `shorten` stages, D30, and the `slots` and `add_scenes` stages, D31); `jobs.phase` (D27); `jobs.pending` (the quick questions waiting for answers, D31). Scene ids, notes, continuity, the start/end notes and the slot filler's structure live in the storyboard JSON (no schema change).
+2. The worker now makes the voiceover, so it needs the OpenAI key: grant `ugc-worker` `roles/secretmanager.secretAccessor` on `openai-api-key` and add `OPENAI_API_KEY=openai-api-key:latest` to the job's `--set-secrets` ([D26](../DECISIONS.md)).
+3. Set `RENDER_SCENES: "20"` in both `deploy/gcp/*.env.yaml` (the most shots rendered, D32, as in code; the 5 EUR per-ad cap still applies; pinned to 1 until then, [D25](../DECISIONS.md)), build the image (it now installs ffmpeg) and update the job and the service. The new API changes what the live site talks to (pictures, then video), so the M2 frontend goes live with it.
+4. Sentry ([details below](#error-reports-sentry)): put the `ugc-api` DSN in Secret Manager as `sentry-dsn` and add `SENTRY_DSN=sentry-dsn:latest` to the `--set-secrets` of the service and the job; set `VITE_SENTRY_DSN` (the `ugc-web` DSN) in Vercel for Production and the `v2` Preview (`vercel env add VITE_SENTRY_DSN production --no-sensitive --yes`, value on stdin; a browser DSN is public by design), then redeploy without build cache.
+5. Cleanup ([D34](../DECISIONS.md)): generate the cleanup token (never printed), add it to Secret Manager as `admin-token` (accessor `ugc-api` only) and `ADMIN_TOKEN=admin-token:latest` to the service's `--set-secrets`, and set the same value as the GitHub Actions secret `ADMIN_TOKEN` (`gh secret set ADMIN_TOKEN < file`, then delete the file). After the merge, run the `cleanup` workflow once by hand (Actions tab) and check it answers 200.
+6. Paid smoke runs on the live API, with the owner's go and limit: a 3-scene football ad with no photo (1.08 EUR, all 4 shapes) and a second with a voiceover and on-screen text in every scene (see CHANGELOG). Found: Cloud Run answers 411 to a POST with no body, so the cleanup workflow sends `-d ''`.
+
+### Error reports (Sentry)
+Sentry organization `aimilios-kamtsis` in the EU region (Frankfurt, `de.sentry.io`), projects `ugc-api` (FastAPI: the API and the worker, tagged `component`) and `ugc-web` (React). Errors only: no tracing, replay or logs, so the free plan is enough.
+- Locally: `SENTRY_DSN` in `backend/.env` and `VITE_SENTRY_DSN` in `frontend/.env` (both git-ignored); then `docker compose up -d --build api worker` and `docker compose restart frontend`. The API and worker log `error monitoring on`. Empty = off; tests and CI never set them.
+- Privacy: see PRIVACY.md "Error reports". Both projects have `scrubIPAddresses` and `dataScrubber` on and an advanced scrubbing rule that removes `$user.geo.**`; set with the Sentry CLI (`sentry api projects/aimilios-kamtsis/<project>/ -X PUT ...`). A new project needs the same.
+- Check it end to end: raise a test error through the app (for example a temporary route called with FastAPI's `TestClient` inside the `api` container, or `setTimeout(() => { throw new Error('Sentry test error') })` in the browser console), then `sentry issue list aimilios-kamtsis/ugc-api --query "Sentry test error" --period 1h`, and resolve the test issue afterwards.
+- Still open: readable production stack traces for `ugc-web` need source maps uploaded at build time with a Sentry auth token (a secret: Vercel only, never in the repo).
+
 ### Rotate the access code
 Never print or commit the code.
 1. Generate a new random code and write it as `ACCESS_CODES=` in `backend/.env` (a script, not by hand on screen).
@@ -130,6 +173,21 @@ Never print or commit the code.
 ### v1 site
 The v1 build stays online at https://ugc-creator-4a20yqpyc-aimilios-projects-21450502.vercel.app (tag `v1-final`; screenshots in `docs/before-after/v1/`).
 
+## GitHub: CI and the ruleset on `main`
+
+CI (`.github/workflows/ci.yml`) runs the jobs `frontend`, `backend` and `docker` on every push and PR, on a pinned `ubuntu-24.04` runner with `actions/checkout@v7`, `actions/setup-python@v7` and `actions/setup-node@v7` ([D23](../DECISIONS.md)). When GitHub announces a new runner image or action major, update them in one commit and check that the run has no annotations.
+
+The ruleset "main protection" (id `27687215`, created 19 Nov 2026 with `gh api`, [D23](../DECISIONS.md)) applies to `refs/heads/main` only:
+- force pushes blocked (`non_fast_forward`) and deletion blocked;
+- required status checks `frontend`, `backend` and `docker` from GitHub Actions (integration id 15368), and the branch must be up to date before merging (strict);
+- no required reviews and an empty bypass list, so it applies to the owner too.
+
+It was created with:
+```bash
+gh api -X POST repos/Aimilios94/UGC-Creator/rulesets --input ruleset.json
+```
+where `ruleset.json` holds `name`, `target: branch`, `enforcement: active`, `conditions.ref_name.include: ["refs/heads/main"]`, `bypass_actors: []` and the three rules above. Check it with `gh api repos/Aimilios94/UGC-Creator/rules/branches/main`. A history rewrite on `main` needs the ruleset lifted first (`gh api -X PUT repos/Aimilios94/UGC-Creator/rulesets/27687215 -f enforcement=disabled`), only with the owner's explicit go, and turned back on afterwards.
+
 ## Scheduled jobs (from M2)
 
-The cleanup and stale-job sweep run from a GitHub Actions cron every 15 minutes at an odd minute ([D6](../DECISIONS.md)). GitHub disables scheduled workflows in public repositories after 60 days without repository activity; re-enable it in the Actions tab if that happens.
+The cleanup and stale-job sweep run from a GitHub Actions cron every 15 minutes at an odd minute (minutes 7, 22, 37, 52; [D6](../DECISIONS.md), [D34](../DECISIONS.md)): `.github/workflows/cleanup.yml` calls `POST /admin/cleanup` with the `ADMIN_TOKEN` secret. It sweeps stale jobs (`STALE_JOB_MINUTES`, default 55), deletes ads 30 days after their last change (`RETENTION_DAYS`) with their files, and brand kits, logos and campaigns after 30 days without use. Scheduled runs start only from `main`; without the secret the run skips. Locally: `curl -X POST -d "" -H "X-Admin-Token: $ADMIN_TOKEN" localhost:8000/admin/cleanup` (the `-d ""` matters on Cloud Run, which refuses a POST with no body) (the token is in `backend/.env`; read it into the variable, never print it). GitHub disables scheduled workflows in public repositories after 60 days without repository activity; re-enable it in the Actions tab if that happens.

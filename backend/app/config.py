@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     # --- Providers ---
     llm_provider: str = "openai"  # openai | anthropic | mock
     media_provider: str = "fal"  # fal | mock
+    voice_provider: str = "openai"  # openai | mock (voiceover, M2)
+    mock_preview: bool = True  # mock media shows the user's own pictures (local stack); tests use placeholders
     storage_provider: str = "local"  # local | gcs
 
     # --- Keys ---
@@ -46,10 +48,18 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-5-mini-2025-08-07"
     anthropic_model: str = ""
     image_model: str = "fal-ai/nano-banana/edit"
+    text_image_model: str = "fal-ai/nano-banana"  # no product photo and no earlier picture to start from (A6)
     video_model: str = "fal-ai/kling-video/v2.5-turbo/pro/image-to-video"
     llm_max_output_tokens: int = 8000
     video_duration_s: int = 5  # Kling accepts "5" or "10"
-    render_scenes: int = 1  # M1 renders scene 1 only; M2 renders all three
+    tts_model: str = "gpt-4o-mini-tts"  # shuts down 6 Jan 2027: replace before then (D26)
+    tts_voice: str = "marin"  # default voice; the brief can pick another
+    render_scenes: int = 20  # most shots per ad (D32: the story sets the cuts); Cloud Run pins 1 until the M2 deploy
+
+    # --- Compose (M2) ---
+    end_card_s: float = 2.0
+    compose_scale: float = 1.0  # 1 = 1080 px on the short side; tests render smaller
+    default_music_theme: str = "food"  # music bed when the brief has no theme
 
     # --- Database ---
     database_url: str = ""
@@ -77,11 +87,16 @@ class Settings(BaseSettings):
     fal_output_expiry_s: int = 3600  # fal keeps outputs forever by default; we copy them first
 
     # --- Money: everything the user sets or sees is in EUR ---
-    job_cost_cap_eur: float = 1.75  # M2: a 3-scene ad plus one retry and 15% margin (D2)
-    daily_spend_limit_eur: float = 4.0  # M2: two worst-case ads per day (D2)
-    usd_to_eur_rate: float = 0.87
+    # Quality first (D31): the per-ad cap is only a safety limit against runaway jobs. The fullest ad
+    # (5 clips of 10 s, 6 pictures, voice, AI calls) is about 3.50 EUR; 5 EUR leaves room for 1-2 re-made clips.
+    job_cost_cap_eur: float = 5.0
+    daily_spend_limit_eur: float = 10.0  # two full ads a day (D31)
+    usd_to_eur_rate: float = 0.91  # ECB reference rate of 20 Nov 2026: 1 EUR = 1.0990 USD (D31)
     display_currency: str = "EUR"  # EUR | USD
     demo_pot_eur: float = 0.0  # M4
+
+    # --- Findings archive (D31): local test runs only; Cloud Run never sets it (PRIVACY.md) ---
+    archive_dir: str = ""
 
     # --- Access and uploads ---
     access_codes: str = ""
@@ -89,9 +104,12 @@ class Settings(BaseSettings):
     max_image_side_px: int = 2048
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # --- Later milestones (read now so .env stays one file) ---
+    # --- Cleanup and sweep (M2 item 6, D6, D34) ---
     retention_days: int = 30
-    admin_token: str = ""
+    admin_token: str = ""  # POST /admin/cleanup; empty = the endpoint is off
+    stale_job_minutes: int = 55  # the worker's 45-minute task timeout plus a margin
+
+    # --- Later milestones (read now so .env stays one file) ---
     batch_token: str = ""
     sentry_dsn: str = ""
     ip_hash_secret: str = ""

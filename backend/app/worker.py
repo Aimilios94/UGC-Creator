@@ -19,9 +19,12 @@ from . import repository as repo
 from .config import Settings, get_settings
 from .errors import BudgetExceeded
 from .repository import Database
+from .services.archive import archive_job
+from .services.monitoring import init_monitoring
 from .services.pipeline import Context, run_job
 from .services.providers.media import build_media
 from .services.providers.storage import build_storage
+from .services.providers.voice import build_voice
 
 log = logging.getLogger("worker")
 
@@ -30,7 +33,13 @@ def build_context(settings: Settings) -> Context:
     db = Database(
         settings.database_url, connect_timeout_s=settings.db_connect_timeout_s, retries=settings.db_connect_retries
     )
-    return Context(settings=settings, db=db, storage=build_storage(settings), media=build_media(settings))
+    return Context(
+        settings=settings,
+        db=db,
+        storage=build_storage(settings),
+        media=build_media(settings),
+        voice=build_voice(settings),
+    )
 
 
 def run_once(ctx: Context) -> bool:
@@ -50,6 +59,8 @@ def run_once(ctx: Context) -> bool:
     except Exception as e:  # noqa: BLE001 - the handler decides retry or fail
         status = repo.handle_job_failure(ctx.db, job_id, f"{type(e).__name__}: {e}", s.max_job_attempts)
         log.exception("job %s raised; now %s", job_id, status)
+    if s.archive_dir:  # local test runs only (D31): what went in, what each AI got, what came out
+        archive_job(ctx, job_id)
     return True
 
 
@@ -66,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     settings = get_settings()
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    init_monitoring(settings, "worker")
     ctx = build_context(settings)
     if not args.loop:
         n = drain(ctx)

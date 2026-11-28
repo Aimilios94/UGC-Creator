@@ -9,33 +9,61 @@ import httpx
 
 from app import worker
 from conftest import BRIEF, new_session
-from helpers import approve, create_job
+from helpers import approve, create_job, make_video, pick_lines, separate_shots
 
 
 def test_brief_to_storyboard_to_playable_video(client, ctx, session_id, photo_bytes):
     r = create_job(client, session_id, photo_bytes)
     assert r.status_code == 201, r.text
-    job = r.json()
+    job = pick_lines(client, session_id, r.json())  # voiceover lines start empty: pick the suggested ones
     assert job["status"] == "draft"
     assert job["last_error"] is None
     assert [s["role"] for s in job["storyboard"]["scenes"]] == ["hook", "demo", "cta"]
     assert {h["formula"] for h in job["storyboard"]["hooks"]} == {"pov", "problem_first", "three_reasons"}
     assert job["analysis"]["people_in_photo"] is False
-    assert {s["stage"]: s["status"] for s in job["stages"]} == {"analyze": "done", "storyboard": "done"}
+    assert {s["stage"]: s["status"] for s in job["stages"]} == {
+        "analyze": "done",
+        "slots": "done",  # the slot filler (D31 phase 3)
+        "storyboard": "done",
+        "continuity": "done",
+    }
+    structure = job["storyboard"]["structure"]
+    assert [c["uid"] for c in structure["scenes"]] == [s["uid"] for s in job["storyboard"]["scenes"]]
     assert ctx.media.submits == []  # nothing paid renders before approval
+    assert job["storyboard"]["continuity"] == "continuous"  # the default since D30
+    job = separate_shots(client, session_id, job)  # this flow counts one picture per scene
 
     r = approve(client, session_id, job["id"])
-    assert r.status_code == 202 and r.json()["status"] == "queued"
+    assert r.status_code == 202 and r.json()["status"] == "queued" and r.json()["phase"] == "images"
 
+    # Step 1: the images only, then the job waits for "Make the video".
+    assert worker.run_once(ctx) is True
+    step1 = client.get(f"/jobs/{job['id']}", headers={"X-Session-Id": session_id}).json()
+    assert (step1["status"], step1["phase"]) == ("done", "images")
+    assert {a["kind"] for a in step1["assets"]} == {"upload", "image"}
+    assert [r.kind for r in ctx.media.submits] == ["image"] * 3
+    assert step1["variants"][0]["status"] == "queued"
+    assert step1["estimate"]["images"]["eur"] == 0 and step1["estimate"]["video"]["eur"] > 0
+
+    # Step 2: voice, clips and the composed ad.
+    r = make_video(client, session_id, job["id"])
+    assert r.status_code == 202 and r.json()["status"] == "queued" and r.json()["phase"] == "video"
     assert worker.run_once(ctx) is True
     done = client.get(f"/jobs/{job['id']}", headers={"X-Session-Id": session_id}).json()
     assert done["status"] == "done", done["last_error"]
-    kinds = {(a["kind"], a["scene_idx"]) for a in done["assets"]}
-    assert kinds == {("upload", None), ("image", 0), ("video", 0)}
+    scene_files = {(a["kind"], a["scene_idx"]) for a in done["assets"] if a["scene_idx"] is not None}
+    assert scene_files == {(k, i) for k in ("audio", "image", "video") for i in range(3)}  # 3 scenes, voiced (M2)
+    variant = done["variants"][0]
+    assert (variant["label"], variant["hook_idx"], variant["status"]) == ("A", 0, "done")
+    assert variant["ratios"][0] == "9:16" and set(variant["ratios"]) == {"9:16", "1:1", "4:5", "16:9"}
+    assert variant["skipped"] == {} and all(c["passed"] for c in variant["checks"])
+    ads = {a["ratio"]: a for a in done["assets"] if a["kind"] == "ad"}
+    assert set(ads) == set(variant["ratios"])
+    counts = {k: sum(a["kind"] == k for a in done["assets"]) for k in ("cover", "still", "carousel")}
+    assert counts == {"cover": 1, "still": 3, "carousel": 4}
     assert done["spend"]["eur"] > 0 and done["spend"]["eur"] <= done["cost_cap"]["eur"]
 
-    video = next(a for a in done["assets"] if a["kind"] == "video")
-    path = httpx.URL(video["url"])
+    path = httpx.URL(ads["9:16"]["url"])
     got = client.get(path.path, params=dict(path.params))
     assert got.status_code == 200 and got.headers["content-type"] == "video/mp4"
     assert got.content[4:8] == b"ftyp"  # an MP4 container
@@ -76,7 +104,7 @@ def test_an_asset_url_stops_working_after_it_expires(client, ctx, session_id, ph
 
 def test_double_clicked_approve_creates_one_job(client, ctx, session_id, photo_bytes):
     """Guardrail (M1): a double-clicked or retried Approve creates exactly one job row."""
-    job = create_job(client, session_id, photo_bytes).json()
+    job = separate_shots(client, session_id, create_job(client, session_id, photo_bytes).json())
     first = approve(client, session_id, job["id"])
     second = approve(client, session_id, job["id"])
     assert first.status_code == second.status_code == 202
@@ -86,7 +114,13 @@ def test_double_clicked_approve_creates_one_job(client, ctx, session_id, photo_b
     assert rows == 1 and scenes == 3
     assert worker.run_once(ctx) is True
     assert worker.run_once(ctx) is False  # only one job was ever queued
-    assert len([r for r in ctx.media.submits if r.kind == "video"]) == 1
+    assert [r.kind for r in ctx.media.submits] == ["image"] * 3  # step 1 only
+    # "Make the video", double-clicked: one more run, one clip per scene, once.
+    assert make_video(client, session_id, job["id"]).status_code == 202
+    assert make_video(client, session_id, job["id"]).status_code == 202
+    assert worker.run_once(ctx) is True
+    assert worker.run_once(ctx) is False
+    assert len([r for r in ctx.media.submits if r.kind == "video"]) == 3
 
 
 def test_storyboard_is_editable_until_approved(client, session_id, photo_bytes):
@@ -136,6 +170,6 @@ def test_bad_uploads_and_briefs_are_rejected(client, session_id, photo_bytes):
 def test_health_and_config_work(client):
     assert client.get("/health").json()["status"] == "ok"
     cfg = client.get("/config").json()
-    assert cfg["currency"] == "EUR" and cfg["job_cost_cap"]["eur"] == 1.75  # D2, M2 raise
+    assert cfg["currency"] == "EUR" and cfg["job_cost_cap"]["eur"] == 5.0  # D31: a safety limit, quality first
     assert 0 < cfg["job_estimate"]["eur"] < cfg["job_cost_cap"]["eur"]
     assert client.get("/health/db").json() == {"status": "ok"}

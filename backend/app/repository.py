@@ -87,14 +87,30 @@ def _all(conn: psycopg.Connection, sql: str, params: Any = None) -> list[dict]:
 
 # --- jobs ---------------------------------------------------------------------
 def create_job(
-    db: Database, *, job_id: str, session_hash: str, brief: dict, upload_key: str, upload_sha256: str
+    db: Database,
+    *,
+    job_id: str,
+    session_hash: str,
+    brief: dict,
+    upload_key: str | None,  # None: no product photo (strategy plan A6)
+    upload_sha256: str | None,
+    campaign_id: str | None = None,
+    brand: dict | None = None,
 ) -> dict:
     with db.tx() as c:
         return _one(
             c,
-            """insert into jobs (id, session_hash, brief, upload_key, upload_sha256)
-               values (%s, %s, %s, %s, %s) returning *""",
-            (job_id, session_hash, Jsonb(brief), upload_key, upload_sha256),
+            """insert into jobs (id, session_hash, brief, upload_key, upload_sha256, campaign_id, brand)
+               values (%s, %s, %s, %s, %s, %s, %s) returning *""",
+            (
+                job_id,
+                session_hash,
+                Jsonb(brief),
+                upload_key,
+                upload_sha256,
+                campaign_id,
+                Jsonb(brand) if brand is not None else None,
+            ),
         )
 
 
@@ -119,6 +135,32 @@ def set_analysis(db: Database, job_id: str, analysis: dict) -> None:
         c.execute("update jobs set analysis = %s, updated_at = now() where id = %s", (Jsonb(analysis), job_id))
 
 
+def set_brief(db: Database, job_id: str, brief: dict) -> bool:
+    """The brief changes only while the job is a draft (for example the user's own story)."""
+    with db.tx() as c:
+        row = _one(
+            c,
+            "update jobs set brief = %s, updated_at = now() where id = %s and status = 'draft' returning id",
+            (Jsonb(brief), job_id),
+        )
+        return row is not None
+
+
+def set_pending(db: Database, job_id: str, pending: dict | None) -> bool:
+    """Quick questions waiting for the user (D31 phase 5). Setting them clears the storyboard (it is
+    written after the answers); None clears them once the storyboard is written."""
+    with db.tx() as c:
+        row = _one(
+            c,
+            """update jobs set pending = %s,
+                      storyboard = case when %s::boolean then null else storyboard end,
+                      updated_at = now()
+               where id = %s and status = 'draft' returning id""",
+            (Jsonb(pending) if pending is not None else None, pending is not None, job_id),
+        )
+        return row is not None
+
+
 def set_storyboard(db: Database, job_id: str, storyboard: dict) -> bool:
     """Storyboards are editable only while the job is a draft."""
     with db.tx() as c:
@@ -131,7 +173,7 @@ def set_storyboard(db: Database, job_id: str, storyboard: dict) -> bool:
         return row is not None
 
 
-def approve_job(db: Database, job_id: str, session_hash: str) -> tuple[dict | None, bool]:
+def approve_job(db: Database, job_id: str, session_hash: str, phase: str = "images") -> tuple[dict | None, bool]:
     """Flip draft -> queued once and freeze the scenes. Returns (job, transitioned).
 
     A double-click or client retry finds the job no longer a draft and changes
@@ -140,10 +182,10 @@ def approve_job(db: Database, job_id: str, session_hash: str) -> tuple[dict | No
     with db.tx() as c:
         row = _one(
             c,
-            """update jobs set status = 'queued', approved_at = now(), updated_at = now()
+            """update jobs set status = 'queued', phase = %s, approved_at = now(), updated_at = now()
                where id = %s and session_hash = %s and status = 'draft' and storyboard is not null
                returning *""",
-            (job_id, session_hash),
+            (phase, job_id, session_hash),
         )
         if row is None:
             return _one(c, "select * from jobs where id = %s and session_hash = %s", (job_id, session_hash)), False
@@ -153,6 +195,35 @@ def approve_job(db: Database, job_id: str, session_hash: str) -> tuple[dict | No
                    on conflict (job_id, idx) do nothing""",
                 (job_id, idx, scene["role"], Jsonb(scene)),
             )
+        # Variant A uses the hook the user picked (or the first); B and C come from Hook Lab (M3).
+        c.execute(
+            """insert into variants (job_id, label, hook_idx) values (%s, 'A', %s)
+               on conflict (job_id, label) do nothing""",
+            (job_id, row["storyboard"].get("hook_choice") or 0),
+        )
+        return row, True
+
+
+def start_video(db: Database, job_id: str, session_hash: str, storyboard: dict) -> tuple[dict | None, bool]:
+    """Step 2: a job whose images are done is queued again to make the video, once.
+
+    The storyboard's video fields (voiceover, text, motion, clip length) may have been edited
+    after the images; the scenes are refreshed from it. A repeat finds the job no longer in
+    the images phase and changes nothing. Attempts restart; spend so far still counts.
+    """
+    with db.tx() as c:
+        row = _one(
+            c,
+            """update jobs set status = 'queued', phase = 'video', storyboard = %s, attempts = 0,
+                      last_error = null, finished_at = null, approved_at = now(), updated_at = now()
+               where id = %s and session_hash = %s and status = 'done' and phase = 'images'
+               returning *""",
+            (Jsonb(storyboard), job_id, session_hash),
+        )
+        if row is None:
+            return _one(c, "select * from jobs where id = %s and session_hash = %s", (job_id, session_hash)), False
+        for idx, scene in enumerate(storyboard["scenes"]):
+            c.execute("update scenes set data = %s where job_id = %s and idx = %s", (Jsonb(scene), job_id, idx))
         return row, True
 
 
@@ -168,6 +239,7 @@ def retry_job(db: Database, job_id: str, session_hash: str) -> tuple[dict | None
         )
         if row is None:
             return _one(c, "select * from jobs where id = %s and session_hash = %s", (job_id, session_hash)), False
+        _set_variants(c, job_id, "queued", only="failed")
         return row, True
 
 
@@ -188,23 +260,36 @@ def claim_next_job(db: Database, max_attempts: int) -> dict | None:
         )
 
 
+def _set_variants(c: psycopg.Connection, job_id: str, status: str, *, only: str = "queued") -> None:
+    c.execute(
+        "update variants set status = %s, updated_at = now() where job_id = %s and status = %s",
+        (status, job_id, only),
+    )
+
+
 def finish_job(db: Database, job_id: str) -> None:
     with db.tx() as c:
-        c.execute(
+        row = _one(
+            c,
             """update jobs set status = 'done', finished_at = now(), last_error = null, updated_at = now()
-               where id = %s and status = 'running'""",
+               where id = %s and status = 'running' returning phase""",
             (job_id,),
         )
+        if row and row["phase"] == "video":
+            _set_variants(c, job_id, "done")
 
 
 def fail_job(db: Database, job_id: str, error: str) -> None:
     """Terminal failure (for example a budget refusal): no automatic retry."""
     with db.tx() as c:
-        c.execute(
+        row = _one(
+            c,
             """update jobs set status = 'failed', last_error = %s, finished_at = now(), updated_at = now()
-               where id = %s and status in ('running', 'queued')""",
+               where id = %s and status in ('running', 'queued') returning id""",
             (error[:1000], job_id),
         )
+        if row:
+            _set_variants(c, job_id, "failed")
 
 
 def handle_job_failure(db: Database, job_id: str, error: str, max_attempts: int) -> str:
@@ -220,7 +305,86 @@ def handle_job_failure(db: Database, job_id: str, error: str, max_attempts: int)
                returning status""",
             {"max": max_attempts, "err": error[:1000], "id": job_id},
         )
+        if row and row["status"] == "failed":
+            _set_variants(c, job_id, "failed")
         return row["status"] if row else "unknown"
+
+
+def set_variant_output(db: Database, job_id: str, label: str, output: dict) -> None:
+    with db.tx() as c:
+        c.execute(
+            "update variants set output = %s, updated_at = now() where job_id = %s and label = %s",
+            (Jsonb(output), job_id, label),
+        )
+
+
+def list_variants(db: Database, job_id: str) -> list[dict]:
+    with db.tx() as c:
+        return _all(c, "select * from variants where job_id = %s order by label", (job_id,))
+
+
+# --- campaigns (private to the browser session) -------------------------------------
+def create_campaign(
+    db: Database,
+    *,
+    session_hash: str,
+    name: str,
+    goal: str | None,
+    audience: str,
+    offer: str,
+    landing_url: str | None,
+) -> dict:
+    with db.tx() as c:
+        return _one(
+            c,
+            """insert into campaigns (session_hash, name, goal, audience, offer, landing_url)
+               values (%s, %s, %s, %s, %s, %s) returning *""",
+            (session_hash, name, goal, audience, offer, landing_url),
+        )
+
+
+def get_campaign_for_session(db: Database, campaign_id: str, session_hash: str) -> dict | None:
+    with db.tx() as c:
+        return _one(c, "select * from campaigns where id = %s and session_hash = %s", (campaign_id, session_hash))
+
+
+def list_campaigns(db: Database, session_hash: str) -> list[dict]:
+    with db.tx() as c:
+        return _all(
+            c,
+            """select c.*, (select count(*) from jobs j where j.campaign_id = c.id) as ads
+               from campaigns c where c.session_hash = %s order by c.created_at desc""",
+            (session_hash,),
+        )
+
+
+# --- brand kit (one per browser session) -----------------------------------------
+def get_brand_kit(db: Database, session_hash: str) -> dict | None:
+    with db.tx() as c:
+        return _one(c, "select * from brand_kits where session_hash = %s", (session_hash,))
+
+
+def save_brand_kit(db: Database, session_hash: str, *, tone: str | None, colors: dict, font: str | None) -> dict:
+    with db.tx() as c:
+        return _one(
+            c,
+            """insert into brand_kits (session_hash, tone, colors, font) values (%s, %s, %s, %s)
+               on conflict (session_hash) do update
+                 set tone = excluded.tone, colors = excluded.colors, font = excluded.font, updated_at = now()
+               returning *""",
+            (session_hash, tone, Jsonb(colors), font),
+        )
+
+
+def set_brand_logo(db: Database, session_hash: str, logo_key: str) -> dict:
+    with db.tx() as c:
+        return _one(
+            c,
+            """insert into brand_kits (session_hash, logo_key) values (%s, %s)
+               on conflict (session_hash) do update set logo_key = excluded.logo_key, updated_at = now()
+               returning *""",
+            (session_hash, logo_key),
+        )
 
 
 # --- scenes, stages, assets -----------------------------------------------------
@@ -355,6 +519,45 @@ _LIVE = "status in ('reserved', 'billed')"
 _TODAY = "created_at >= (date_trunc('day', now() at time zone 'utc') at time zone 'utc')"
 
 
+def job_costs(db: Database, job_id: str) -> list[dict]:
+    """Spend per kind and model (what each AI cost for this ad)."""
+    with db.tx() as c:
+        return _all(
+            c,
+            f"""select kind, model, count(*) as calls, {_SPENT} as usd from llm_calls
+                where {_LIVE} and job_id = %s group by kind, model order by min(created_at)""",
+            (job_id,),
+        )
+
+
+def job_costs_by_stage(db: Database, job_id: str) -> list[dict]:
+    """Spend per stage (writer, pictures, clips, voice...) for History (M2 item 4), in the order the
+    stages first ran. A call with no stage (none today) is grouped as "other"."""
+    with db.tx() as c:
+        return _all(
+            c,
+            """select coalesce(s.stage, 'other') as stage, count(*) as calls,
+                       coalesce(sum(coalesce(l.cost_usd, l.est_cost_usd)), 0) as usd
+                from llm_calls l left join stage_runs s on s.id = l.stage_run_id
+                where l.status in ('reserved', 'billed') and l.job_id = %s
+                group by 1 order by min(l.created_at)""",
+            (job_id,),
+        )
+
+
+def list_session_jobs(db: Database, session_hash: str, limit: int = 50) -> list[dict]:
+    """This browser's ads for History, newest first, each with what it has cost so far."""
+    with db.tx() as c:
+        return _all(
+            c,
+            f"""select j.id, j.status, j.phase, j.brief, j.created_at, j.finished_at,
+                       (select {_SPENT} from llm_calls where {_LIVE} and job_id = j.id) as usd
+                from jobs j where j.session_hash = %s
+                order by j.created_at desc limit %s""",
+            (session_hash, limit),
+        )
+
+
 def job_spend_usd(db: Database, job_id: str) -> float:
     with db.tx() as c:
         return float(_one(c, f"select {_SPENT} as s from llm_calls where {_LIVE} and job_id = %s", (job_id,))["s"])
@@ -444,3 +647,162 @@ def record_cache_hit(db: Database, *, job_id: str, stage_run_id: str, kind: str,
                values (%s, %s, %s, %s, %s, 'billed', 0, 0, true)""",
             (job_id, stage_run_id, kind, provider, model),
         )
+
+
+# --- sweep, retention and "delete my data" (M2 item 6, plan §8) ------------------------
+SWEEP_RETRY_NOTE = "The worker stopped before this ad was finished; it was started again."
+SWEEP_FAIL_NOTE = "The worker stopped twice before this ad was finished. Try again, or change the brief."
+
+
+def _settle_reservations(c: psycopg.Connection, job_ids: list[str]) -> None:
+    """A job that is over for good keeps no open estimate. A render that was already sent to the
+    provider may have been charged, so it counts at its estimate; anything never sent is released."""
+    if not job_ids:
+        return
+    c.execute(
+        """update llm_calls l set status = 'billed', cost_usd = l.est_cost_usd,
+                  error = 'stopped after the render was sent; counted at its estimate'
+             from stage_runs s
+            where l.stage_run_id = s.id and s.prediction_id is not null
+              and l.status = 'reserved' and l.job_id = any(%s::uuid[])""",
+        (job_ids,),
+    )
+    c.execute(
+        """update llm_calls set status = 'released', cost_usd = 0, error = 'released: the job stopped'
+            where status = 'reserved' and job_id = any(%s::uuid[])""",
+        (job_ids,),
+    )
+
+
+def sweep_stale_jobs(db: Database, *, stale_minutes: int, max_attempts: int) -> dict[str, list[str]]:
+    """The safety net for a worker killed mid-run (plan §8): a job still `running` long after its
+    claim is queued again while tries remain, otherwise failed. A queued job that has used every
+    try is failed too (a bug-catcher). A fresh `running` job on its last try is the normal second
+    try and is left alone."""
+    with db.tx() as c:
+        stale = "status = 'running' and claimed_at < now() - make_interval(mins => %(m)s)"
+        requeued = _all(
+            c,
+            f"""update jobs set status = 'queued', claimed_at = null, last_error = %(note)s, updated_at = now()
+                 where {stale} and attempts < %(max)s returning id""",
+            {"m": stale_minutes, "max": max_attempts, "note": SWEEP_RETRY_NOTE},
+        )
+        failed = _all(
+            c,
+            f"""update jobs set status = 'failed', finished_at = now(), last_error = %(note)s, updated_at = now()
+                 where ({stale} and attempts >= %(max)s) or (status = 'queued' and attempts >= %(max)s)
+                 returning id""",
+            {"m": stale_minutes, "max": max_attempts, "note": SWEEP_FAIL_NOTE},
+        )
+        failed_ids = [str(r["id"]) for r in failed]
+        for job_id in failed_ids:
+            _set_variants(c, job_id, "failed")
+        _settle_reservations(c, failed_ids)
+        return {"requeued": [str(r["id"]) for r in requeued], "failed": failed_ids}
+
+
+def expired_job_ids(db: Database, days: int) -> list[str]:
+    """Ads not being made whose last change is older than the retention period (drafts included)."""
+    with db.tx() as c:
+        rows = _all(
+            c,
+            """select id from jobs where status in ('draft', 'done', 'failed')
+                 and coalesce(finished_at, updated_at) < now() - make_interval(days => %s)""",
+            (days,),
+        )
+        return [str(r["id"]) for r in rows]
+
+
+def delete_jobs(db: Database, job_ids: list[str]) -> list[str]:
+    """Delete the jobs' rows (scenes, stage runs, assets and variants go with them). Cost rows stay,
+    with the job link set to null, so the daily limit still counts them. Cache rows that point at
+    the jobs' files go too: those files are deleted."""
+    if not job_ids:
+        return []
+    with db.tx() as c:
+        rows = _all(
+            c,
+            """delete from jobs where id = any(%s::uuid[]) and status in ('draft', 'done', 'failed')
+               returning id""",
+            (job_ids,),
+        )
+        gone = [str(r["id"]) for r in rows]
+        _drop_cache_rows(c, gone)
+        return gone
+
+
+def unused_brand_data(db: Database, days: int) -> tuple[list[dict], list[str]]:
+    """Brand kits and campaigns with no change and no new ad for `days` days.
+    Returns (brand kits as {session_hash}, campaign ids)."""
+    with db.tx() as c:
+        kits = _all(
+            c,
+            """select session_hash from brand_kits k
+                where k.updated_at < now() - make_interval(days => %(d)s)
+                  and not exists (select 1 from jobs j where j.session_hash = k.session_hash
+                                   and j.created_at >= now() - make_interval(days => %(d)s))""",
+            {"d": days},
+        )
+        campaigns = _all(
+            c,
+            """select id from campaigns m
+                where m.updated_at < now() - make_interval(days => %(d)s)
+                  and not exists (select 1 from jobs j where j.campaign_id = m.id
+                                   and j.created_at >= now() - make_interval(days => %(d)s))""",
+            {"d": days},
+        )
+        return kits, [str(r["id"]) for r in campaigns]
+
+
+def delete_brand_kits(db: Database, session_hashes: list[str]) -> int:
+    if not session_hashes:
+        return 0
+    with db.tx() as c:
+        return len(_all(c, "delete from brand_kits where session_hash = any(%s) returning id", (session_hashes,)))
+
+
+def delete_campaigns(db: Database, campaign_ids: list[str]) -> int:
+    if not campaign_ids:
+        return 0
+    with db.tx() as c:
+        return len(_all(c, "delete from campaigns where id = any(%s::uuid[]) returning id", (campaign_ids,)))
+
+
+def session_busy(db: Database, session_hash: str) -> bool:
+    """True while one of the session's ads is queued or being made."""
+    with db.tx() as c:
+        row = _one(
+            c,
+            "select 1 as x from jobs where session_hash = %s and status in ('queued', 'running') limit 1",
+            (session_hash,),
+        )
+        return row is not None
+
+
+def delete_session_brand(db: Database, session_hash: str) -> tuple[int, int]:
+    """The session's brand kit and campaigns; returns (kits, campaigns) deleted."""
+    with db.tx() as c:
+        kits = _all(c, "delete from brand_kits where session_hash = %s returning id", (session_hash,))
+        camps = _all(c, "delete from campaigns where session_hash = %s returning id", (session_hash,))
+        return len(kits), len(camps)
+
+
+def delete_session_jobs(db: Database, session_hash: str) -> list[str]:
+    """Delete every job of the session that is not queued or being made; returns their ids.
+    The rows go first and the files after, so a job approved meanwhile keeps its files."""
+    with db.tx() as c:
+        rows = _all(
+            c,
+            """delete from jobs where session_hash = %s and status not in ('queued', 'running')
+               returning id""",
+            (session_hash,),
+        )
+        gone = [str(r["id"]) for r in rows]
+        _drop_cache_rows(c, gone)
+        return gone
+
+
+def _drop_cache_rows(c: psycopg.Connection, job_ids: list[str]) -> None:
+    """Cache rows that point at deleted jobs' files go with them."""
+    if job_ids:
+        c.execute("delete from media_cache where storage_key like any(%s)", ([f"jobs/{j}/%" for j in job_ids],))

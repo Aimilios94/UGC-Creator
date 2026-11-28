@@ -40,8 +40,14 @@ class MediaRequest:
     kind: Literal["image", "video"]
     model: str
     arguments: dict
-    input_image: InputImage
-    image_field: str  # "image_urls" (list) or "image_url"
+    input_image: InputImage | None  # None: a picture made from text only (no product photo, plan A6)
+    image_field: str  # "image_urls" (list) or "image_url"; unused when there is no input picture
+    # The picture the clip must end on (Kling `tail_image_url`, D30): the next scene's own picture.
+    tail_image: InputImage | None = None
+    tail_field: str = "tail_image_url"
+    # More reference pictures after the product photo ("image_urls" only): the first picture of
+    # each person in the shot, so the same face comes back in every shot (strategy plan A4).
+    extra_images: list[InputImage] = field(default_factory=list)
 
 
 @dataclass
@@ -118,9 +124,16 @@ class FalMedia:
         return self._client.upload(image.data, image.content_type, lifecycle=StorageSettings(expires_in=self._expiry))
 
     def submit(self, req: MediaRequest) -> str:
-        url = self._input_url(req.input_image)
         args = dict(req.arguments)
-        args[req.image_field] = [url] if req.image_field == "image_urls" else url
+        url = self._input_url(req.input_image) if req.input_image is not None else None
+        if url is None:
+            pass  # text to image: no picture goes in
+        elif req.image_field == "image_urls":
+            args[req.image_field] = [url, *(self._input_url(x) for x in req.extra_images)]
+        else:
+            args[req.image_field] = url
+        if req.tail_image is not None:
+            args[req.tail_field] = self._input_url(req.tail_image)
         handle = self._client.submit(req.model, args, headers=self.headers)
         return handle.request_id
 
@@ -157,6 +170,10 @@ class MockMedia:
     name: str = "mock"
     submits: list[MediaRequest] = field(default_factory=list)
     fail_status_times: int = 0  # simulate a crash while polling, for resume tests
+    # Local stack: show the user's own pictures (a "picture" is the product photo fitted to the frame,
+    # a "clip" is its input picture with a slow camera move) instead of plain placeholders. Tests keep
+    # the fast placeholders.
+    preview: bool = False
 
     def submit(self, req: MediaRequest) -> str:
         self.submits.append(req)
@@ -169,12 +186,27 @@ class MockMedia:
             raise MediaError("simulated crash while polling")
         return "done"
 
+    def _request(self, prediction_id: str) -> MediaRequest | None:
+        try:
+            return self.submits[int(prediction_id.rsplit("-", 1)[1]) - 1]
+        except (ValueError, IndexError):
+            return None
+
     def result(self, model: str, prediction_id: str, kind: str) -> MediaResult:
+        req = self._request(prediction_id) if self.preview else None
         if kind == "video":
+            if req is not None and req.input_image is not None and req.input_image.data:
+                seconds = int(req.arguments.get("duration", "5"))
+                tail = req.tail_image.data if req.tail_image is not None else None
+                return MediaResult(content_type="video/mp4", data=_mock_clip(req.input_image.data, seconds, tail))
             return MediaResult(content_type="video/mp4", data=MOCK_CLIP.read_bytes())
         ratio = prediction_id_ratio(self.submits, prediction_id)
         w, h = _RATIO_SIZES.get(ratio, (540, 960))
-        return MediaResult(content_type="image/jpeg", data=_mock_image(w, h, prediction_id), width=w, height=h)
+        if req is not None and req.input_image is not None and req.input_image.data:
+            data = _mock_picture(req.input_image.data, w, h)
+        else:
+            data = _mock_image(w, h, prediction_id)
+        return MediaResult(content_type="image/jpeg", data=data, width=w, height=h)
 
     def download(self, result: MediaResult) -> bytes:
         return result.data or b""
@@ -199,6 +231,72 @@ def _mock_image(w: int, h: int, label: str) -> bytes:
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=80)
     return buf.getvalue()
+
+
+def _mock_picture(photo: bytes, w: int, h: int) -> bytes:
+    """Local preview of a "generated" picture: the product photo fitted to the frame, marked as a test."""
+    from PIL import Image, ImageDraw, ImageOps
+
+    with Image.open(io.BytesIO(photo)) as src:
+        img = ImageOps.fit(src.convert("RGB"), (w, h))
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, h - 28, w, h], fill=(0, 0, 0))
+    d.text((10, h - 22), "TEST PICTURE (no AI on the local stack)", fill=(255, 255, 255))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
+
+
+def _mock_clip(picture: bytes, seconds: int, tail: bytes | None = None) -> bytes:
+    """Local preview of a clip: the scene's starting picture with a slow push-in (no AI motion).
+    With an end picture, the clip moves on to it and its last frame is that picture, as Kling's
+    end frame does, so a cut to the next scene matches."""
+    import subprocess
+    import tempfile
+
+    from PIL import Image, ImageOps
+
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "in.png"
+        dst = Path(tmp) / "out.mp4"
+        frames = seconds * 25
+        with Image.open(io.BytesIO(picture)) as im:  # the clip keeps the picture's shape, as Kling does
+            w, h = (
+                (540, round(540 * im.height / im.width / 2) * 2)
+                if im.width < im.height
+                else (round(540 * im.width / im.height / 2) * 2, 540)
+            )
+            ImageOps.fit(im.convert("RGB"), (w, h)).save(src)
+        move = (
+            f"scale={w * 2}:{h * 2},zoompan=z='min(zoom+0.0012,1.2)':d={frames}:x='iw/2-(iw/zoom/2)':"
+            f"y='ih/2-(ih/zoom/2)':s={w}x{h}:fps=25"
+        )
+        args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src)]
+        if tail is None:
+            args += ["-vf", move]
+        else:
+            end = Path(tmp) / "tail.png"
+            with Image.open(io.BytesIO(tail)) as im:
+                ImageOps.fit(im.convert("RGB"), (w, h)).save(end)
+            fade = round(seconds * 0.4, 2)
+            args += [
+                "-loop",
+                "1",
+                "-t",
+                str(seconds),
+                "-i",
+                str(end),
+                "-filter_complex",
+                f"[0:v]{move},trim=duration={seconds},setpts=PTS-STARTPTS,fps=25[a];"
+                f"[1:v]fps=25,setsar=1,format=yuv420p,trim=duration={seconds},setpts=PTS-STARTPTS,fps=25[b];"
+                f"[a]format=yuv420p,setsar=1[a2];[a2][b]xfade=transition=fade:duration={fade}:"
+                f"offset={seconds - fade - 0.04:.2f}[v]",
+                "-map",
+                "[v]",
+            ]
+        args += ["-frames:v", str(frames), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(dst)]
+        subprocess.run(args, check=True)  # noqa: S603 - argument list, no shell; ffmpeg from PATH
+        return dst.read_bytes()
 
 
 def wait_for(
@@ -237,7 +335,7 @@ def build_media_or_unavailable(settings: Settings) -> MediaProvider:
 
 def build_media(settings: Settings) -> MediaProvider:
     if settings.media_provider == "mock":
-        return MockMedia()
+        return MockMedia(preview=settings.mock_preview)
     if settings.media_provider == "fal":
         return FalMedia(settings.fal_key, output_expiry_s=settings.fal_output_expiry_s)
     raise ProviderNotConfigured(f"unknown MEDIA_PROVIDER {settings.media_provider!r}")

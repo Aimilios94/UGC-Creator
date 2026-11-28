@@ -11,11 +11,12 @@ AI image and video models can now make convincing footage, but a naive pipeline 
 ## What v2 must do
 - Keep the real product: edit the uploaded photo into each scene, then animate that image.
 - Put a human gate before any paid render: the user approves the storyboard.
+- Follow the user's own story, structure and length when they have one, and keep the scenes visually continuous.
 - Know the cost before and after every step, cap it per ad and per day, and show it in euros.
 - Measure quality with code checks and a calibrated AI judge, and gate changes in CI.
 - Run as a deployed service (not a laptop with a tunnel), keep each user's ads private, and delete them on request.
 
 ## Constraints
-- Budget: about 26 EUR of API spend for the whole project; all development and CI run on mock providers.
+- Budget: about 50 EUR of API spend for the whole project (raised from 26 EUR on 21 Nov 2026, D31: quality first); all development and CI run on mock providers.
 - Time: six weekly milestones of 15–20 hours, MVP at the end of M4.
 - EU hosting for data at rest (Neon Frankfurt, Google Cloud europe-west4).

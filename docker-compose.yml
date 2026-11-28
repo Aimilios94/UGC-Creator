@@ -4,7 +4,7 @@
 #
 # Mock providers by default: no keys needed, nothing is paid. To use real providers
 # (paid), set them explicitly in the shell; keys are read from backend/.env if present:
-#   LLM_PROVIDER=openai MEDIA_PROVIDER=fal docker compose up
+#   LLM_PROVIDER=openai MEDIA_PROVIDER=fal VOICE_PROVIDER=openai docker compose up
 x-backend: &backend
   build:
     context: .
@@ -18,12 +18,14 @@ x-backend: &backend
     DATABASE_URL_DIRECT: postgresql://postgres:ugc@postgres:5432/ugc
     LLM_PROVIDER: ${LLM_PROVIDER:-mock}
     MEDIA_PROVIDER: ${MEDIA_PROVIDER:-mock}
+    VOICE_PROVIDER: ${VOICE_PROVIDER:-mock}
     STORAGE_PROVIDER: local
     STORAGE_LOCAL_DIR: /data
     ASSET_SIGNING_SECRET: local-compose-only-not-a-secret
     PUBLIC_API_URL: http://localhost:8000
     JOB_RUNNER: local
     ACCESS_CODES: ${ACCESS_CODES:-}
+    DAILY_SPEND_LIMIT_EUR: ${DAILY_SPEND_LIMIT_EUR:-10}  # D31
     CORS_ORIGINS: http://localhost:5173
   volumes:
     - media:/data
@@ -56,6 +58,12 @@ services:
   worker:
     <<: *backend
     command: ["python", "-m", "app.worker", "--loop"]
+    environment:
+      <<: *backend-env
+      ARCHIVE_DIR: /archive  # the findings archive (D31): every local test ad, kept outside the repo
+    volumes:
+      - media:/data
+      - ${UGC_ARCHIVE_DIR:-../ugc-archive}:/archive
     depends_on:
       api:
         condition: service_started

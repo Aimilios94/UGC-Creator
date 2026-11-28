@@ -5,6 +5,9 @@
 
 const BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 
+// Full URL of an API path (for audio previews played straight from the API).
+export const apiUrl = (path) => `${BASE}${path}`;
+
 let memorySession = null;
 let memoryCode = '';
 
@@ -45,6 +48,21 @@ export function setAccessCode(code) {
   }
 }
 
+// A readable message from the API's error: a plain sentence, or the first field that was refused.
+const FIELD = { description: 'scene text', voiceover: 'voiceover', on_screen_text: 'on-screen text', image_prompt: 'starting picture instruction', motion_prompt: 'movement instruction', duration_s: 'length', title: 'title', cta_text: 'call to action', text: 'hook' };
+function errorText(detail) {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail.length) {
+    const d = detail[0];
+    const loc = (d.loc || []).filter((x) => x !== 'body');
+    const scene = loc[0] === 'scenes' && Number.isInteger(loc[1]) ? `Scene ${loc[1] + 1}, ` : '';
+    const field = FIELD[loc[loc.length - 1]] || loc[loc.length - 1] || 'a field';
+    const max = d.ctx?.max_length ? ` is too long (at most ${d.ctx.max_length} characters)` : `: ${d.msg}`;
+    return `${scene}${field}${max}.`;
+  }
+  return 'Something went wrong. Please try again.';
+}
+
 export class ApiError extends Error {
   constructor(message, status) {
     super(message);
@@ -71,8 +89,7 @@ async function request(path, { method = 'GET', json, form } = {}) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const detail = typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.';
-    throw new ApiError(detail, res.status);
+    throw new ApiError(errorText(data.detail), res.status);
   }
   return data;
 }
@@ -80,17 +97,59 @@ async function request(path, { method = 'GET', json, form } = {}) {
 export const api = {
   config: () => request('/config'),
   checkAccess: (code) => request('/access/check', { method: 'POST', json: { code } }),
-  createJob: (brief, photo) => {
+  // options: { campaignId, campaignName, useBrandKit }
+  createJob: (brief, photo, options = {}) => {
     const form = new FormData();
     form.append('brief', JSON.stringify(brief));
-    form.append('photo', photo);
+    if (photo) form.append('photo', photo); // optional: with none, the AI makes the product from the brief
+    if (options.campaignId) form.append('campaign_id', options.campaignId);
+    if (options.campaignName) form.append('campaign_name', options.campaignName);
+    form.append('use_brand_kit', options.useBrandKit ? 'true' : 'false');
     return request('/jobs', { method: 'POST', form });
   },
+  campaigns: () => request('/campaigns'),
+  getBrandKit: () => request('/brand-kit'),
+  saveBrandKit: (kit) => request('/brand-kit', { method: 'PUT', json: kit }),
+  uploadLogo: (file) => {
+    const form = new FormData();
+    form.append('logo', file);
+    return request('/brand-kit/logo', { method: 'POST', form });
+  },
+  history: () => request('/jobs'), // this browser's ads (M2 item 4)
+  deleteMyData: () => request('/my-data', { method: 'DELETE' }), // D34
   getJob: (id) => request(`/jobs/${encodeURIComponent(id)}`),
   saveStoryboard: (id, storyboard) =>
     request(`/jobs/${encodeURIComponent(id)}/storyboard`, { method: 'PUT', json: storyboard }),
-  approve: (id) => request(`/jobs/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
+  approve: (id, mode = 'images') =>
+    request(`/jobs/${encodeURIComponent(id)}/approve`, { method: 'POST', json: { mode } }),
+  story: (id, story) => request(`/jobs/${encodeURIComponent(id)}/story`, { method: 'POST', json: { story } }),
+  uploadSceneImage: (id, idx, file) => {
+    const form = new FormData();
+    form.append('image', file);
+    return request(`/jobs/${encodeURIComponent(id)}/scenes/${idx}/image`, { method: 'POST', form });
+  },
+  makeVideo: (id, storyboard) =>
+    request(`/jobs/${encodeURIComponent(id)}/video`, { method: 'POST', json: storyboard ?? null }),
   retry: (id) => request(`/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+  // The exact text each clip gets for this (unsaved) storyboard; free (D30).
+  clipTexts: (id, storyboard) =>
+    request(`/jobs/${encodeURIComponent(id)}/clip-texts`, { method: 'POST', json: storyboard }),
+  // "Shorten it for me": one cheap AI call; returns { text }, nothing is saved.
+  shortenScene: (id, idx, storyboard) =>
+    request(`/jobs/${encodeURIComponent(id)}/scenes/${idx}/shorten`, { method: 'POST', json: storyboard }),
+  setSound: (id, sound) => request(`/jobs/${encodeURIComponent(id)}/sound`, { method: 'PUT', json: sound }),
+  // "Keep 22 s" (plan v2.3): the picked length follows the scenes; nothing else changes.
+  keepLength: (id, seconds) =>
+    request(`/jobs/${encodeURIComponent(id)}/length`, { method: 'PUT', json: { video_length_s: seconds } }),
+  // "Add scenes to reach 40 s": one cheap AI call; the new scenes are marked as the AI's guess.
+  addScenes: (id) => request(`/jobs/${encodeURIComponent(id)}/scenes/add`, { method: 'POST' }),
+  // Quick questions (D31 phase 5): answers by slot ('' = let the AI decide), or skip all; then the
+  // storyboard is written (the writer's usual calls, a few cents).
+  answerQuestions: (id, answers, skip = false) =>
+    request(`/jobs/${encodeURIComponent(id)}/answers`, { method: 'POST', json: { answers, skip } }),
+  voices: () => request('/voices'),
+  music: () => request('/music'),
+  themes: () => request('/themes'),
 };
 
 export function rememberJob(id) {
