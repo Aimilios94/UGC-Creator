@@ -95,8 +95,9 @@ def test_the_start_and_end_notes_reach_the_clips_in_a_continuous_shot_only(clien
     # Phase 4: the cast and world sheet says what stays the same in every clip (place, look...).
     sheet = job["storyboard"]["structure"]["sheet"]
     assert all(f"Place: {sheet['place']['value']}" in c.arguments["prompt"] for c in clips)
-    image = next(r for r in ctx.media.submits if r.kind == "image")
-    assert "Same in every scene:" in image.arguments["prompt"]
+    image = next(r for r in ctx.media.submits if r.kind == "image" and "portrait" not in r.arguments["prompt"][:20])
+    # D37: with a sheet each picture stands alone: its place and look, not the whole ad's notes.
+    assert "Place and look:" in image.arguments["prompt"] and "Same in every scene:" not in image.arguments["prompt"]
 
     other = separate_shots(client, session_id, create_job(client, session_id, photo_bytes).json())
     before = len(ctx.media.submits)

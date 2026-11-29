@@ -74,7 +74,8 @@ def test_an_ad_with_no_photo_is_made_from_the_brief(client, ctx, session_id):
     worker.run_once(ctx)
     done = client.get(f"/jobs/{job['id']}", headers=_h(session_id)).json()
     assert done["status"] == "done", done.get("last_error")
-    pictures = [r for r in ctx.media.submits if r.kind == "image"]
+    portrait = "Reference portrait"  # D37: a person's portrait is made from words too, before the shots
+    pictures = [r for r in ctx.media.submits if r.kind == "image" and not r.arguments["prompt"].startswith(portrait)]
     first, later = pictures[0], pictures[1:]
     assert first.model == ctx.settings.text_image_model and first.input_image is None
     assert later and all(r.model == ctx.settings.image_model and r.input_image is not None for r in later)

@@ -64,8 +64,11 @@ class SlotOut(BaseModel):
 class PersonOut(BaseModel):
     id: str = Field(pattern=r"^P[1-9]$")
     label: str = Field(default="", max_length=60, description='A short name for the page: "the man", "the woman"')
-    look: SlotOut = Field(default_factory=SlotOut, description="Face, hair, skin, age range")
-    clothes: SlotOut = Field(default_factory=SlotOut)
+    look: SlotOut = Field(
+        default_factory=SlotOut,
+        description="Age range, hair colour and style, skin tone, build, and one visible feature no one else has",
+    )
+    clothes: SlotOut = Field(default_factory=SlotOut, description="What they wear, with colours")
     unseen: SlotOut = Field(default_factory=SlotOut, description="Details off camera or on the hidden side")
 
 
@@ -126,7 +129,11 @@ Read the user's brief, the photo analysis and the user's story into the structur
 - sheet: the cast and world. Where the user gave nothing, write a short, concrete guess that fits the
   story's own setting, mood and people, the product and the brief (from_user and from_story false): never
   a generic default that ignores the story (no "bright room at home" for a story set on a street). Every
-  person in the ad gets an entry with an id (P1, P2...). The product's own look is given in code:
+  person in the ad gets an entry with an id (P1, P2...). Every person must look clearly different from
+  every other, so the pictures never give two people one face: look gives the age range, hair colour
+  and style, skin tone, build and one visible feature no one else in the ad has (freckles, glasses, a
+  headband, a beard...); clothes differ in colour or kind. The story's words for a person win; add
+  only what it leaves out (from_user false). The product's own look is given in code:
   do not describe it. product_unseen: only visible details the photo or the user's text cannot show
   (the back, the inside, the other side), never facts the user did not give (sizes, capacity,
   materials, features, claims); empty when there are none.
@@ -449,6 +456,40 @@ def story_gaps(ad: AdStructure, brief: Brief) -> list[str]:
     return gaps
 
 
+HAIR = {
+    "blond": "blond", "blonde": "blond", "brunette": "brown", "brown": "brown", "black": "black",
+    "dark": "dark", "red": "red", "ginger": "red", "auburn": "red", "grey": "grey", "gray": "grey",
+    "silver": "grey", "white": "grey", "bald": "bald", "shaved": "bald",
+}  # fmt: skip
+AGE = re.compile(
+    r"\b(\d{1,2}s?|teen\w*|twenties|thirties|forties|fifties|sixties|young|middle-aged|older|elderly|child|kid)\b",
+    re.I,
+)
+
+
+def _hair(text: str) -> set[str]:
+    return {HAIR[w] for w in re.findall(r"[a-z]+", _norm(text)) if w in HAIR}
+
+
+def cast_problems(ad: AdStructure) -> list[str]:
+    """People who could come out with one face (D37): two who share hair colour and clothes, and a
+    guessed look with no age or hair. The user's own words are never counted against them."""
+    out = []
+    people = ad.sheet.people
+    for p in people:
+        clear = "hair" in _norm(p.look.value) and AGE.search(p.look.value)
+        if p.look.source == GUESS and not p.in_photo and not clear:
+            out.append(f"{p.id}'s look needs an age range and hair colour and style")
+    for i, a in enumerate(people):
+        for b in people[i + 1 :]:
+            same_hair = _hair(a.look.value) == _hair(b.look.value)
+            ca, cb = content_words(a.clothes.value), content_words(b.clothes.value)
+            same_clothes = (not ca and not cb) or (bool(ca | cb) and len(ca & cb) * 2 >= len(ca | cb))
+            if same_hair and same_clothes:
+                out.append(f"{a.id} and {b.id} would look alike (same hair and clothes)")
+    return out
+
+
 # --- the call --------------------------------------------------------------------------------------
 def _run(llm: LlmHandle, prompt: str, kind: str):
     return agent.run_sync(prompt, model=llm.model, model_settings=llm.settings or None, instructions=instructions(kind))
@@ -504,6 +545,21 @@ def fill_slots(
         again = build_structure(retry.output, brief, analysis, used, want=want, kind=kind)
         if len(story_gaps(again, brief)) < len(gaps):
             structure = again
+    if problems := cast_problems(structure):
+        # D37: every person different, each with an age, hair and one feature of their own.
+        retry = _run(
+            llm,
+            prompt + f"\nYour cast is not clear enough: {'; '.join(problems)}. Give every person an age range, "
+            "hair colour and style, skin tone, build and one visible feature no one else has, and clothes that "
+            "differ; keep the story's own words for them.",
+            kind,
+        )
+        usage = _add(usage, tokens_from_run_usage(retry.usage))
+        again = build_structure(retry.output, brief, analysis, used, want=want, kind=kind)
+        fewer = len(cast_problems(again)) < len(problems)
+        if fewer and len(story_gaps(again, brief)) <= len(story_gaps(structure, brief)):
+            structure = again
+    structure.cast_note = "; ".join(cast_problems(structure))[:300]
     call = LlmCall(
         kind="llm",
         provider=llm.provider,

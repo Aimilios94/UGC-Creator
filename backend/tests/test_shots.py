@@ -332,7 +332,7 @@ def test_a_story_with_quick_cuts_and_a_logo_ending_renders_one_clip_per_shot_and
     # The runner's first picture goes with each later picture of her (strategy plan A4).
     pictures = [r for r in ctx.media.submits if r.kind == "image"]
     assert not pictures[0].extra_images and any(len(r.extra_images) == 1 for r in pictures[1:])
-    assert all("Reference photo 2 shows P1" in r.arguments["prompt"] for r in pictures if r.extra_images)
+    assert all("Reference photo 2 is a portrait of P1" in r.arguments["prompt"] for r in pictures if r.extra_images)
 
 
 # --- the same person in every shot, and no collage after a cut (owner's hoodie test, 27 Nov 2026) ----
@@ -350,7 +350,7 @@ def test_a_picture_after_a_cut_never_gets_the_shot_befores_moment():
     assert "First moment" not in cut and "Same in every scene: same jacket" in cut
 
 
-def test_the_first_picture_of_a_person_is_sent_with_their_later_shots():
+def test_a_persons_portrait_is_sent_with_their_shots():
     from app.services.image_gen import cast_line, plan_scene_image
     from app.services.providers.media import InputImage
 
@@ -364,7 +364,7 @@ def test_the_first_picture_of_a_person_is_sent_with_their_later_shots():
     prompt = plan.request.arguments["prompt"]
     assert plan.request.extra_images == [face] and alone.request.extra_images == []
     assert "People in this shot: P1 (the creator): short dark hair" in prompt
-    assert "Reference photo 2 shows P1 (the creator): keep exactly the same person" in prompt
+    assert "Reference photo 2 is a portrait of P1 (the creator): keep exactly the same person" in prompt
     assert plan.cache_key != plan_scene_image(scene=sc, cast="P1 (the creator): short dark hair", **kw).cache_key
 
     people = [Person(id="P1", label="the creator", look=Slot(value="short dark hair, light stubble"),

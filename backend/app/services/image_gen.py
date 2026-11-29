@@ -42,6 +42,16 @@ EXTEND = (
 )
 
 
+# A portrait of each person, made once before the shot pictures (D37), so two people never share a
+# face. Kept as picture renders numbered from here (100 + the person's number), with no schema change.
+PERSON_IDX = 100
+PORTRAIT = (
+    "Reference portrait of one person for a video ad's cast. {who}. Waist-up, facing the camera, relaxed"
+    " neutral expression, plain light grey studio background, soft even front light, sharp focus on the"
+    " face. Only this one person in the picture, with empty hands. No text, letters or logos."
+)
+
+
 @dataclass
 class PlannedRender:
     request: MediaRequest
@@ -66,6 +76,8 @@ def plan_scene_image(
     cast: str = "",
     people: list[tuple[str, InputImage, str]] = (),
     in_photo: list[str] = (),
+    world: str | None = None,
+    headcount: int = 0,
 ) -> PlannedRender:
     """`keep_same` is set in a continuous shot (D30): then the picture is also the scene's first moment
     as the continuity check wrote it, with what stays the same in every scene. A shot after a cut
@@ -77,14 +89,22 @@ def plan_scene_image(
     `in_photo` names the people who are the person in the product photo: that photo is their
     reference, so no other picture of them is sent (A4).
 
+    D37: `people` are the cast portraits (one per person, made first), so every person in the shot has
+    their own face. With a cast sheet `world` is set: the shot's place, light and look from the sheet,
+    in place of the story's notes and "same in every scene" (those name people and shots that are not
+    in this one). `headcount` is how many people the shot has, said once.
+
     `product_from` is "photo" (the user's product photo is reference photo 1), "picture" (no photo:
     this ad's first picture is) or "text" (no photo and no picture yet: made from `product_text`
     by `text_model`, with no input picture)."""
     if product is None:
         product_from, model, people, in_photo = "text", text_model or model, [], []  # made from words only
-    prompt = scene.image_prompt.strip() or scene.description.strip()
+    # An edit of "What happens" after the writer (D37): the user's words, not the writer's old picture text.
+    prompt = scene.description.strip() if scene.edited else (scene.image_prompt.strip() or scene.description.strip())
     if cast.strip():
-        prompt += " People in this shot: " + cast.strip()
+        count = {1: "one person", 2: "two people", 3: "three people"}.get(headcount, f"{headcount} people")
+        prompt += (f" Exactly {count} in this shot: " if headcount else " People in this shot: ") + cast.strip()
+        prompt += "" if prompt.endswith(".") else "."
     for name in in_photo:
         prompt += (
             f" Reference photo 1 also shows {name}: keep exactly the same person (face, skin tone, hair, age and"
@@ -92,15 +112,20 @@ def plan_scene_image(
         )
     for n, (name, _, _) in enumerate(people, start=2):
         prompt += (
-            f" Reference photo {n} shows {name}: keep exactly the same person (face, skin tone, hair, age and build)."
-            " Take only the person from it, never its place, pose, light or framing."
+            f" Reference photo {n} is a portrait of {name}: keep exactly the same person (face, skin tone, hair, age"
+            " and build). Take only the person from it, never its background, pose, light or framing."
         )
-    if keep_same is not None:
+    if world is not None:
+        if keep_same is not None and scene.starts.strip() and scene.join == "flow":
+            prompt += " First moment of the shot: " + scene.starts.strip()
+        if world.strip():
+            prompt += " Place and look: " + world.strip()
+    elif keep_same is not None:
         if scene.starts.strip() and scene.join == "flow":
             prompt += " First moment of the shot: " + scene.starts.strip()
         if keep_same.strip():
             prompt += " Same in every scene: " + keep_same.strip()
-    if notes.strip():
+    if notes.strip() and world is None:
         prompt += " Style and world for the whole ad: " + notes.strip()
     line = {"photo": FIDELITY, "picture": FROM_FIRST, "text": FROM_TEXT}[product_from]
     prompt += line.format(product=product_text.strip().rstrip(".") or "as in the brief")
@@ -178,6 +203,39 @@ def plan_extend_image(
     return PlannedRender(
         request=MediaRequest(
             kind="image", model=model, arguments=arguments, input_image=placed, image_field="image_urls"
+        ),
+        cache_key=key,
+        usage=Usage(images=1),
+    )
+
+
+def world_line(card, sheet) -> str:
+    """The shot's place, light and look from the cast and world sheet (D37): no people in it."""
+    if sheet is None:
+        return ""
+    place = (card.place_change.value.strip() if card is not None else "") or sheet.place.value.strip()
+    bits = [place, sheet.time_light.value.strip(), sheet.look.value.strip()]
+    return ". ".join(b.rstrip(".") for b in bits if b)
+
+
+def person_line(person) -> str:
+    """ "P2 (the teammate): <look>; wears <clothes>" for a portrait."""
+    clothes = person.clothes.value.strip()
+    bits = [x for x in (person.look.value.strip(), f"wears {clothes}" if clothes else "") if x]
+    return f"{person.id} ({person.label or 'a person'}): " + "; ".join(bits)
+
+
+def plan_person_image(*, model: str, person, aspect_ratio: str, seed: int, style: str = "realistic") -> PlannedRender:
+    """One person's portrait (D37), from their cast card alone: no product, no place. Each person gets
+    their own seed, so two people with similar words still get different faces."""
+    look = IMAGE_STYLE.get(style, IMAGE_STYLE["realistic"])
+    prompt = PORTRAIT.format(who=person_line(person).rstrip(".")) + " " + look
+    arguments = {"prompt": prompt, "num_images": 1, "aspect_ratio": aspect_ratio, "output_format": "jpeg", "seed": seed}
+    settings = {"aspect_ratio": aspect_ratio, "output_format": "jpeg", "num_images": 1, "portrait": True}
+    key = cache_key(model=model, prompt=prompt, seed=seed, input_sha256="", settings=settings)
+    return PlannedRender(
+        request=MediaRequest(
+            kind="image", model=model, arguments=arguments, input_image=None, image_field="image_urls"
         ),
         cache_key=key,
         usage=Usage(images=1),

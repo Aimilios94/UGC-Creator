@@ -139,6 +139,7 @@ class AdStructure(BaseModel):
     scenes: list[SceneCard] = Field(min_length=MIN_SCENES, max_length=MAX_SCENES)
     notes: str = Field(default="", max_length=STORY_MAX)  # the prompt's text that is not a scene, kept whole
     merged: list[str] = Field(default_factory=list)  # plain messages: "Scenes 4 and 5 were joined"
+    cast_note: str = Field(default="", max_length=300)  # people who may still look alike (D37), shown on the page
     questions: list[Question] = Field(default_factory=list, max_length=3)
 
 

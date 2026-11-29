@@ -404,13 +404,20 @@ def mock_slots(brief: dict) -> dict:
           "clothes": {"value": f"wears {name}"}}]
         if person else []
     )  # fmt: skip
+    # A second person when the story names a friend or teammate (D37: each gets their own portrait).
+    mate = person and re.search(r"\b(friend|teammate|partner|sister|brother)\b", story, re.I)
+    if mate:
+        people.append({"id": "P2", "label": f"the {mate.group(1).lower()}",
+                       "look": {"value": "early 20s, curly red hair, freckles, slim"},
+                       "clothes": {"value": "white training shirt"}})  # fmt: skip
     who = ["P1", "product"] if person else ["product"]
     cards = []
     for i, text in enumerate(texts):
         first = _first_sentence(text)
+        both = mate and re.search(rf"\b{mate.group(1)}\b", text, re.I)
         cards.append(
             {
-                "who": who,
+                "who": ["P1", "P2", "product"] if both else who,
                 "action": {"value": first, "from_user": True} if first else {"value": f"shows {name} to the camera"},
                 "camera": {"value": "handheld phone, slow push in"},
                 "product_moment": {"value": "worn" if person else "held up to the camera"},

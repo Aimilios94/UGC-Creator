@@ -13,12 +13,17 @@ ad, so each clip must join the next with no visible jump.
   medium shot as he stops."
 
 ## Action, camera and timeline
-- One main action per clip, in plain verbs: "walks toward the camera, stops, lifts the mug to her
-  face".
-- Camera words: static, slow push in, pull back, pan, tilt, orbit, crane up, tracking, handheld.
-  Give the speed (slow, steady, fast) and the shot size (close-up, medium, wide).
-- Timeline: 2 to 4 time marks for a 5 s clip, up to 5 for a 10 s clip, in seconds from the
-  start of the clip ("0-2 s: ... 2-4 s: ...").
+- One main action per clip, in plain verbs, with a reason and a visible result: "walks toward
+  the camera, stops, lifts the mug to her face and sips; ends with the mug lowered". Never movement
+  for its own sake.
+- At most one camera move per clip, motivated by the action. Camera words: static, slow push in,
+  pull back, pan, tilt, orbit, crane up, tracking, handheld. Give the speed (slow, steady, fast)
+  and the shot size (close-up, medium, wide).
+- Sized to the seconds (checked in code): 3 s or less is one action at natural speed and the
+  moment it ends on, with no time marks; up to 3 time marks for 4-5 s, up to 5 for 10 s, in
+  seconds from the start of the clip ("0-2 s: ... 2-5 s: ..."). A longer writer's timeline is
+  left out of the clip.
+- Describe only the people in this shot, each as their cast card says; never name anyone else.
 - Lengths come from the length planner: 5 s first; 10 s when the action needs it or the user
   asked for it.
 

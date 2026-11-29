@@ -120,9 +120,11 @@ def _place(card) -> str:
 
 
 def changes_scene(prev_card, card) -> bool:
-    """A new person (nobody from the shot before) or another place: the shot needs its own picture."""
+    """Someone new (not in the shot before) or another place: the shot needs its own picture. D37: a
+    person who joins gets a picture made with their portrait; flowing on from the last frame would
+    leave them with no face of their own."""
     a, b = _people(prev_card), _people(card)
-    if a and b and not a & b:
+    if a and b and b - a:
         return True
     return _place(prev_card) != _place(card)
 

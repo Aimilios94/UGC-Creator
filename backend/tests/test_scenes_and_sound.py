@@ -31,8 +31,9 @@ def test_a_story_with_four_beats_makes_a_four_scene_ad(client, ctx, session_id, 
     worker.run_once(ctx)
     done = client.get(f"/jobs/{job['id']}", headers=_h(session_id)).json()
     assert done["status"] == "done"
-    # A timed story is one continuous shot by default: only scene 1 gets a new picture (D29).
-    assert [r.kind for r in ctx.media.submits] == ["image"] + ["video"] * 4
+    # A timed story is one continuous shot by default: only scene 1 gets a new picture (D29), after
+    # the person's portrait (D37).
+    assert [r.kind for r in ctx.media.submits] == ["image"] * 2 + ["video"] * 4
     counts = {k: sum(a["kind"] == k for a in done["assets"]) for k in ("still", "carousel")}
     assert counts == {"still": 4, "carousel": 5}
 
@@ -245,7 +246,7 @@ STYLED = "\n".join(
 )
 
 
-def test_style_notes_are_kept_apart_and_reach_every_instruction(client, ctx, session_id, photo_bytes):
+def test_style_notes_are_kept_apart_and_reach_every_instruction_through_the_sheet(client, ctx, session_id, photo_bytes):
     job = create_job(client, session_id, photo_bytes, brief={**BRIEF, "story": STYLED}).json()
     board = job["storyboard"]
     assert len(board["scenes"]) == 3 and [s["duration_s"] for s in board["scenes"]] == [4, 4, 4]
@@ -254,10 +255,13 @@ def test_style_notes_are_kept_apart_and_reach_every_instruction(client, ctx, ses
     assert board["continuity"] == "continuous"
     to_video(client, ctx, session_id, job["id"])
     worker.run_once(ctx)
-    image = next(r for r in ctx.media.submits if r.kind == "image")
+    image = next(r for r in ctx.media.submits if r.kind == "image" and "portrait" not in r.arguments["prompt"][:20])
     clips = [r for r in ctx.media.submits if r.kind == "video"]
-    assert "Shibuya intersection" in image.arguments["prompt"]
-    assert all("Shibuya intersection" in c.arguments["prompt"] for c in clips)
+    # D37: each picture and clip stands alone: the place and look reach them through the cast and world
+    # sheet (the real slot filler must put a place the story names there: story_gaps), not the notes.
+    place = board["structure"]["sheet"]["place"]["value"]
+    assert f"Place and look: {place}" in image.arguments["prompt"]
+    assert all(f"Place: {place}" in c.arguments["prompt"] for c in clips)
     assert "Continues from the previous scene" in clips[1].arguments["prompt"]
     assert "End mid-movement" in clips[0].arguments["prompt"] and "End mid-movement" not in clips[2].arguments["prompt"]
 
@@ -279,7 +283,7 @@ def test_continuous_scenes_start_from_the_previous_cut_and_separate_ones_do_not(
     client.put(f"/jobs/{other['id']}/storyboard", json=board, headers={"X-Session-Id": session_id})
     before = len(ctx.media.submits)
     to_video(client, ctx, session_id, other["id"])
-    assert [r.kind for r in ctx.media.submits[before:]] == ["image"] * 3  # each scene its own picture
+    assert [r.kind for r in ctx.media.submits[before:]] == ["image"] * 4  # the portrait, then each scene's picture
 
 
 def test_the_blend_keeps_the_ad_length(tmp_path):

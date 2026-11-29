@@ -273,7 +273,7 @@ def merge_board(new: Storyboard, old: Storyboard, *, lock_images: bool, has_phot
     for i, n in enumerate(new.scenes):
         # Match each scene to the stored one by its id (scenes can be joined, added or removed).
         o = by_uid.get(n.uid) if n.uid else (old.scenes[i] if i < len(old.scenes) else None)
-        keep = {"image_upload_key": o.image_upload_key if o else None}
+        keep = {"image_upload_key": o.image_upload_key if o else None, "written_desc": o.written_desc if o else ""}
         if lock_images:
             keep |= {"image_prompt": o.image_prompt, "image_source": o.image_source}
         sc = n.model_copy(update=keep)

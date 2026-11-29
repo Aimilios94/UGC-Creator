@@ -51,9 +51,12 @@ reference photo (with no product photo: exactly as the brief describes the produ
 written words, captions, signs, labels or logos other than those printed on the product: on-screen
 text is added later, in editing.
 
-motion_prompt (100-200 words): a timed shot list for ONE continuous take of the scene's duration_s,
-no cuts, as three or four beats with times in seconds from the start of this scene, for example
-"0-1 s: ... 1-3 s: ... 3-5 s: ...". The scenes form one ad: start each scene's camera move in the direction
+motion_prompt: ONE continuous take of the scene's duration_s, no cuts, sized to its seconds. Every scene
+has one action with a reason and a visible result (she lifts the can and drinks; ends with the can lowered,
+label to the camera), never movement for its own sake, and at most one camera move, motivated by the
+action. A scene of 3 s or less: one or two sentences, the action at natural speed and the moment it ends
+on, no times. 4-5 s: up to three beats with times in seconds from the start of this scene ("0-2 s: ...
+2-5 s: ..."); 10 s: up to five. The scenes form one ad: start each scene's camera move in the direction
 and at the speed the previous scene ended with, and end it so the next scene can carry on. For each beat give the
 camera movement (static, slow push-in, pull-out, pan, tilt, orbit, handheld sway), its speed, what the
 subject and the product do, any change in light or focus, and finish with the final frame, which should
@@ -112,8 +115,9 @@ Other rules:
   shown and how it ends. Follow it in every scene so all scenes show the same people, clothes, place and
   light; where the <story> says something else, the story wins.
 - With a <sheet>, the clip text is built in code from the sheet and the user's own words, so:
-  - motion_prompt is only the timeline for the scene's action as given: 2-4 time marks for 5 s (up to 5
-    for 10 s), each with the camera move and how the action unfolds, under 90 words. Never repeat,
+  - motion_prompt is only the timeline for the scene's action as given: empty for a scene of 3 s or less
+    (its action and end are enough), up to 3 time marks for 4-5 s, up to 5 for 10 s, each with how the
+    action unfolds and at most one camera move in the scene, under 90 words. Never repeat,
     reword or replace the user's action or spoken words; never name another person or place. Leave
     motion_prompt empty when the scene's own text already gives its times.
   - swaps: only for a scene whose action is the user's ("action_is_users": true) and that the video AI
@@ -499,6 +503,8 @@ def write_storyboard(
         board.structure = attach(structure, board, beats, swaps, fixes).model_dump(mode="json")
     split_end_card(board, end_card_s)
     plan_joins(board, brief)
+    for sc in board.scenes:
+        sc.written_desc = sc.description  # a later edit of this text reaches the picture and clip too (D37)
     return board, call
 
 

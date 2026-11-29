@@ -159,6 +159,15 @@ class Scene(SceneDraft):
     # Where the spoken line starts (owner, 29 Nov 2026): this many seconds after the scene starts. The
     # line then runs on over the next shots that have no line of their own (`shots.voice_rooms`).
     voice_delay_s: float = Field(default=0.0, ge=0, le=10)
+    # The scene's "What happens" text when the writer wrote its picture and motion text (D37). Set by
+    # the server only. When the user changes the text later, the picture and the clip use their words
+    # and the writer's picture and motion text for this shot are set aside.
+    written_desc: str = Field(default="", max_length=4000)
+
+    @property
+    def edited(self) -> bool:
+        """The user changed "What happens" after the writer wrote this shot's picture and motion text."""
+        return bool(self.written_desc.strip()) and self.description.strip() != self.written_desc.strip()
 
 
 class Hook(BaseModel):

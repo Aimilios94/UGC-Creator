@@ -253,7 +253,7 @@ def test_short_scenes_render_a_5_s_clip_and_are_cut_to_length(client, ctx, sessi
     worker.run_once(ctx)
     clips = [r for r in ctx.media.submits if r.kind == "video"]
     assert [r.arguments["duration"] for r in clips] == ["5", "10", "5"]  # billed clip lengths
-    assert "Only the first 3 seconds are used" in clips[0].arguments["prompt"]
+    assert "Only the first 3 s are used" in clips[0].arguments["prompt"]
 
 
 def test_all_in_one_go_makes_images_and_video_without_stopping(client, ctx, session_id, photo_bytes):

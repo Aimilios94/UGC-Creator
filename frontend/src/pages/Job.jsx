@@ -138,7 +138,51 @@ function estimateBoard(board, prices, n = 3, voice = 'marin', extend = new Set()
     video = add(video, prices.video_per_second, renderSeconds(s.duration_s));
     if (s.voiceover.trim() && voice !== 'none') video = add(video, prices.voice_line);
   });
+  for (let k = portraitPeople(board, n).length; k > 0; k -= 1) images = add(images, prices.image); // D37
   return { images, video, total: add(images, video) };
+}
+
+// D37: one portrait per person in a made picture (not the person in the product photo), made first so
+// two people never share a face. The same order as the worker's (backend pipeline.portrait_people).
+function portraitPeople(board, n = board?.scenes.length ?? 0) {
+  const structure = board?.structure;
+  if (!structure) return [];
+  const used = new Set();
+  board.scenes.slice(0, n).forEach((s, i) => {
+    if (s.kind === 'card' || s.image_source !== 'generate' || isChained(board, i, s)) return;
+    const card = structure.scenes.find((c) => c.uid && c.uid === s.uid);
+    for (const id of card?.who.ids ?? []) used.add(id);
+  });
+  return structure.sheet.people.filter((p) => used.has(p.id) && !p.in_photo);
+}
+
+const PERSON_IDX = 100; // a portrait's picture number: 100 + the person's place in the list
+
+function CastPortraits({ job, board }) {
+  const people = portraitPeople(board);
+  const shots = people
+    .map((p, k) => [p, job.assets.find((a) => a.kind === 'image' && a.scene_idx === PERSON_IDX + k + 1)])
+    .filter(([, a]) => a);
+  if (!shots.length) return null;
+  return (
+    <section className="card cast-portraits" aria-label="The people in your ad">
+      <h2>
+        The people in your ad <Help text={HELP.cast_portraits} />
+      </h2>
+      <div className="cast-portraits-row">
+        {shots.map(([p, a]) => (
+          <figure key={p.id}>
+            <a href={a.url} target="_blank" rel="noreferrer">
+              <img src={a.url} alt={`${p.label || p.id} (${p.id})`} />
+            </a>
+            <figcaption className="small">
+              {p.label ? `${p.label[0].toUpperCase()}${p.label.slice(1)}` : p.id} ({p.id})
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function useConfig() {
@@ -437,6 +481,11 @@ function CastWorld({ structure, onEdit, disabled }) {
         <span className="muted small fold-sum">Same in every scene · {guessText(countGuesses(rows))}</span>
       </summary>
       <p className="muted small">The same in every scene. Edit an entry and every scene that uses it changes; what you type becomes yours.</p>
+      {structure.cast_note && (
+        <p className="clip-over small" role="alert">
+          <AlertTriangle size={14} aria-hidden="true" /> {structure.cast_note}. Make each person different below (hair, age, clothes), so the pictures never give two people one face.
+        </p>
+      )}
       <SlotList rows={rows} onEdit={onEdit} disabled={disabled} />
     </details>
   );
@@ -1557,6 +1606,7 @@ function ImagesStep({ job, onChange, readOnly = false }) {
           ? 'These images were used for the video.'
           : 'Check the pictures. You can still change each scene’s voiceover, text, motion and length. Then make the video, or keep the images only.'}
       </p>
+      <CastPortraits job={job} board={board} />
       <div className="scenes">
         {board.scenes.slice(0, n).map((s, i) => {
           const image = job.assets.find((a) => a.kind === 'image' && a.scene_idx === i);
@@ -1666,6 +1716,7 @@ function progressGroups(job, n) {
   const scenes = job.storyboard?.scenes || [];
   const filmed = scenes.slice(0, n).filter((s) => s.kind !== 'card').length; // the story's end card is ours (D32)
   const firstPictures = videoPhase ? filmed : scenes.slice(0, n).filter((s, i) => s.kind !== 'card' && !isChained(job.storyboard, i, s)).length;
+  const portraits = portraitPeople(job.storyboard, n).length; // made first (D37)
   const of = (stage) => job.stages.filter((s) => s.stage === stage);
   const status = (rows, expected) => {
     if (rows.some((r) => r.status === 'failed')) return 'failed';
@@ -1676,7 +1727,11 @@ function progressGroups(job, n) {
   const voiced = job.brief.voice !== 'none' ? (job.storyboard?.scenes || []).filter((s) => s.voiceover?.trim()).length : 0;
   const groups = [
     { label: 'Read the photo and write the storyboard', rows: [...of('analyze'), ...of('storyboard')], expected: 2 },
-    { label: `Starting pictures (${firstPictures})`, rows: of('image'), expected: firstPictures },
+    {
+      label: `Starting pictures (${firstPictures})${portraits ? ` and ${portraits} ${portraits === 1 ? 'portrait' : 'portraits'}` : ''}`,
+      rows: of('image'),
+      expected: firstPictures + portraits,
+    },
   ];
   if (videoPhase) {
     if (voiced) groups.push({ label: `Voiceover (${voiced} ${voiced === 1 ? 'line' : 'lines'})`, rows: of('voice'), expected: voiced });
@@ -1856,7 +1911,7 @@ function GenerateStep({ job, onChange }) {
   const config = useConfig();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const n = Math.max(job.storyboard?.scenes.length ?? 1, ...job.stages.filter((s) => s.scene_idx >= 0).map((s) => s.scene_idx + 1));
+  const n = Math.max(job.storyboard?.scenes.length ?? 1, ...job.stages.filter((s) => s.scene_idx >= 0 && s.scene_idx < PERSON_IDX).map((s) => s.scene_idx + 1));
   const idxs = Array.from({ length: n }, (_, i) => i);
   const videoPhase = job.phase === 'video';
   const groups = progressGroups(job, n);

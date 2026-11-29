@@ -35,7 +35,7 @@ PRODUCT_LINE_PHOTO = "One continuous take, no cuts; product exactly as in the ph
 PRODUCT_LINE_NO_PHOTO = "One continuous take, no cuts; product as described above."
 END_IMAGE = "Ends exactly on the given end image; move steadily toward it."
 SPEED = "Played {x}x faster: keep moves slow."
-FIRST_N = "Only the first {n} seconds are used: fit every beat in them."
+FIRST_N = "Only the first {n} s are used: one simple action at natural speed."
 TEN_SECONDS = "Spread the beats evenly over 10 seconds."
 CONTINUES = "Continues from the previous scene's last frame, same move; no restart."
 END_MID = "End mid-movement."
@@ -207,12 +207,23 @@ def film_only(text: str) -> str:
     return out.strip(" ;,")
 
 
+def max_beats(seconds: int) -> int:
+    """How many time marks a shot of this length may have (D37): none up to 3 s (one action), 3 up to
+    5 s, 5 for longer."""
+    return 0 if seconds <= 3 else 3 if seconds <= 5 else 5
+
+
+def too_many_beats(timeline: str, seconds: int) -> bool:
+    """The writer's timeline has more time marks than the shot's seconds allow (D37)."""
+    return bool(timeline) and len(TIME_MARK.findall(timeline)) > max_beats(seconds)
+
+
 def scene_action(scene: Scene, card) -> tuple[str, bool]:
     """What happens in the scene, and whether it is the user's own words. The user's scene text or
     action goes to Kling word for word (plan A1), unless the writer swapped it (shown, with Undo)."""
     if card.swap is not None and card.swap.value.strip():
         return film_only(card.swap.value.strip()), False
-    if card.text.locked:
+    if card.text.locked or scene.edited:  # an edit after the writer is the user's own words (D37)
         return film_only(scene.description.strip() or card.text.value.strip()), True
     if not card.action.empty:
         return film_only(card.action.value.strip()), card.action.locked
@@ -255,18 +266,23 @@ def _who_part(card, sheet, room: int) -> str:
         bits = [b for b in (p.label, p.look.value.strip(), p.clothes.value.strip()) if b]
         lines.append(f"{p.id}, " + ", ".join(bits))
     product = ""
+    # Every person in the shot is named, each with a short look (D37): the Volt Ignite ad lost the
+    # second player here when the text was cut, and Kling gave her the lead's face.
+    share = max(60, (room // 2) // max(1, len(lines))) if lines else 0
+    lines = [_clip_cut(x, share).rstrip(".") for x in lines]
     if "product" in card.who.ids or not lines:
         product = "Product: " + sheet.product.value.strip().rstrip(".") + "." if not sheet.product.empty else ""
         if not sheet.product_unseen.empty:
             product += " " + sheet.product_unseen.value.strip()
-    people_txt = ("In shot: " + "; ".join(lines) + ".") if lines else ""
+    count = {1: "one person", 2: "two people", 3: "three people"}.get(len(lines), f"{len(lines)} people")
+    people_txt = (f"In shot, exactly {count}: " + "; ".join(lines) + ".") if lines else ""
     if sheet.product.locked and sheet.product.source == "user":
         product_room = max(len(product), 0)  # the user's own product words (no photo, A6): never cut
     else:
         product_room = room - min(len(people_txt), room // 2)
     product = _clip_cut(product, product_room) if product else ""
-    people_room = room - len(product) - (1 if product and people_txt else 0)
-    people_txt = _clip_cut(people_txt, people_room) if people_room > 20 else ""
+    if len(people_txt) + len(product) + 1 > room and product:
+        product = _clip_cut(product, max(0, room - len(people_txt) - 1))  # the people stay whole
     return " ".join(p for p in (people_txt, product) if p)
 
 
@@ -335,6 +351,8 @@ def build_clip(
     timed = bool(TIME_MARK.search(action)) and action_mine
     if timed and not timeline_mine:
         timeline = ""
+    if not timeline_mine and (scene.edited or too_many_beats(timeline, scene.duration_s)):
+        timeline = ""  # D37: one action with its end, not a rushed plan; an edit outdates the writer's
     # A guessed camera only when nothing else says how the shot moves.
     camera = card.camera.value.strip() if (card.camera.locked or not (timeline or timed)) else ""
     camera = f"Camera: {_sentence(camera)}" if camera else ""
@@ -348,6 +366,8 @@ def build_clip(
     ends = scene.ends.strip() if continuous and idx < count - 1 and flows_out else ""
     if idx == count - 1 and not card.end.empty:
         ends = card.end.value.strip()  # how the ad ends
+    elif not ends and not timeline and not card.end.empty and not scene.edited:
+        ends = card.end.value.strip()  # one action, with the moment it ends on (D37)
     place = _place_part(card, sheet, PLACE_MAX)
 
     def flow(n: int) -> str:
@@ -393,15 +413,10 @@ def build_clip(
         who = _clip_cut(who, max(0, len(who) - (total() - TOTAL_MAX)))
     body = " ".join(p for p in (movement, who, flows, place) if p)
     room = TOTAL_MAX - len(body) - len(rules)
+    # Each shot's text stands alone (D37): the story's notes name people and shots that are not in
+    # this one (three clones in the Volt Ignite ad), so with a sheet the place, light and look come
+    # from the sheet only.
     used_notes = "none"
-    if notes.strip() and room > 80:
-        full = f" Style and world: {notes.strip()}"
-        if len(full) <= room:
-            body, used_notes = body + full, "full"
-        else:
-            label = " Style and world (short): " if scene.notes_short.strip() else " Style and world: "
-            body += label + fit_text(scene.notes_short.strip() or notes, room - len(label))
-            used_notes = "short"
     body = body[: MAX_PROMPT - len(rules)]  # only if the user sends a too-long scene on anyway; the page blocks it
     text = body + rules
     parts = [

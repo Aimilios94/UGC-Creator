@@ -170,12 +170,13 @@ def test_media_cache_hit_costs_nothing(client, ctx, session_id, photo_bytes):
     job = _job(ctx, job_id)
     with ctx.db.tx() as c:
         c.execute("delete from stage_runs where job_id = %s and stage = 'image'", (job_id,))
-    from app.models import Brief, Scene
-    from app.services.image_gen import plan_scene_image
-    from app.services.pipeline import job_seed
+    from app.models import Brief, Scene, Storyboard
+    from app.services.image_gen import plan_scene_image, world_line
+    from app.services.pipeline import board_structure, job_seed
     from app.services.providers.media import InputImage
 
     scene = Scene.model_validate(repo.list_scenes(ctx.db, job_id)[0]["data"])
+    sheet, cards = board_structure(Storyboard.model_validate(job["storyboard"]))
     product = InputImage(ctx.storage.get(job["upload_key"]), "image/jpeg")
     run_media_stage(
         ctx,
@@ -189,6 +190,7 @@ def test_media_cache_hit_costs_nothing(client, ctx, session_id, photo_bytes):
             seed=job_seed(job_id),
             product=product,
             product_sha256=job["upload_sha256"],
+            world=world_line(cards.get(scene.uid), sheet),  # D37: each picture with its own place and look
         ),
     )
     assert len(ctx.media.submits) == 6  # no new paid render

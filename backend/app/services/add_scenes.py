@@ -84,6 +84,7 @@ def insert(board: Storyboard, new: list[NewScene], lengths: list[int]) -> Storyb
         data = item.scene.model_dump() | {"duration_s": seconds}
         keep_users_lines([data], "")  # an added scene's lines are ideas to pick from
         scene = Scene.model_validate(data).model_copy(update={"ai_added": True, "uid": ""})
+        scene.written_desc = scene.description  # D37: a later edit reaches the picture and clip
         placed.setdefault(min(hi, max(lo, item.after)), []).append(scene)
     scenes: list[Scene] = list(placed.get(0, []))
     for i, sc in enumerate(board.scenes, start=1):

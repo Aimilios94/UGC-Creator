@@ -583,3 +583,22 @@ select.ideas { margin-top: 6px; width: 100%; max-width: 100%; color: var(--text-
 .voice-timing-row select { width: auto; max-width: 14rem; }
 .voice-timing .flow-note { margin: 6px 0; }
 .voice-timing .clip-over p svg { vertical-align: -2px; }
+
+/* D37: the cast portraits on the Images step */
+.cast-portraits-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.cast-portraits figure {
+  margin: 0;
+  width: 7.5rem;
+  text-align: center;
+}
+.cast-portraits img {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 0.5rem;
+  display: block;
+}

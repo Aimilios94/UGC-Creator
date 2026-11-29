@@ -33,7 +33,15 @@ from ..repository import Database
 from . import add_scenes, analyze, continuity, shorten, slot_filler, storyboard
 from .ad_structure import AdStructure
 from .compose import Branding, ComposeSpec, SceneInput, compose, fit_into, frame_at, probe_duration
-from .image_gen import PlannedRender, cast_line, plan_extend_image, plan_scene_image
+from .image_gen import (
+    PERSON_IDX,
+    PlannedRender,
+    cast_line,
+    plan_extend_image,
+    plan_person_image,
+    plan_scene_image,
+    world_line,
+)
 from .llm_trace import Usage, cost_usd, usd_to_eur
 from .music import music_for
 from .output_checks import check_compose
@@ -834,6 +842,21 @@ def picture_sources(board: Storyboard, *, has_photo: bool) -> list[str]:
     return out
 
 
+def portrait_people(board: Storyboard, sheet) -> list:
+    """The people who get a portrait before the shot pictures (D37): everyone in a made picture,
+    except the person in the product photo (that photo is their reference)."""
+    if sheet is None:
+        return []
+    cards = {c.uid: c for c in AdStructure.model_validate(board.structure).scenes if c.uid} if board.structure else {}
+    used: set[str] = set()
+    for i, sc in enumerate(board.scenes):
+        if sc.kind == "card" or sc.image_source != "generate" or is_chained(board, i, sc):
+            continue
+        card = cards.get(sc.uid)
+        used |= set(card.who.ids if card else [])
+    return [p for p in sheet.people if p.id in used and not p.in_photo]
+
+
 def is_chained(board: Storyboard, idx: int, scene: Scene) -> bool:
     """Continuous mode: a shot after the first that flows on (D32), without a picture of its own,
     starts from the frame where the previous shot is cut (D29). A shot after a cut gets its own picture."""
@@ -1003,7 +1026,6 @@ def run_job(ctx: Context, job: dict) -> None:
     images: dict[int, dict] = {}
     count = len(rows)
     sheet, cards = board_structure(board)
-    faces: dict[str, dict] = {}  # person id -> the first picture showing them alone (strategy plan A4)
     labels = {p.id: p.label or "the person" for p in (sheet.people if sheet else [])}
     in_photo = {p.id for p in (sheet.people if sheet else []) if p.in_photo}  # the photo is their reference
 
@@ -1014,6 +1036,23 @@ def run_job(ctx: Context, job: dict) -> None:
             url=ctx.storage.provider_url(asset["storage_key"], 3600),
         )
 
+    # D37: one portrait per person first, each with its own seed, so every person has their own face
+    # (the Volt Ignite ad: the teammate got the lead's face, the only one the picture model had).
+    portraits: dict[str, dict] = {}
+    for k, person in enumerate(portrait_people(board, sheet), start=1):
+        portraits[person.id] = run_media_stage(
+            ctx,
+            job,
+            "image",
+            PERSON_IDX + k,
+            lambda person=person, k=k: plan_person_image(
+                model=s.text_image_model,
+                person=person,
+                aspect_ratio=brief.aspect_ratio,
+                seed=(seed + 7919 * k) % 2**31,
+                style=brief.visual_style,
+            ),
+        )
     for row in rows:
         idx = row["idx"]
         scene = Scene.model_validate(row["data"])
@@ -1026,18 +1065,13 @@ def run_job(ctx: Context, job: dict) -> None:
         if scene.image_source != "generate":
             image = use_own_image(ctx, job, idx, scene, brief.aspect_ratio)
         else:
-            # A face already in reference photo 1 (the product photo, or with no photo the ad's first
-            # picture) is named there; only other people's first pictures are sent as more photos.
-            first = {p for p in who if p in faces and faces[p]["sha256"] == product_sha}
-            people = [
-                (f"{p} ({labels[p]})", as_ref(faces[p]), faces[p]["sha256"])
-                for p in who
-                if p in faces and p not in first
-            ][:2]
-            shown = [f"{p} ({labels[p]})" for p in who if p in in_photo or p in first]
+            # Each person in the shot with their own portrait; the person in the product photo has it.
+            faces = [p for p in who if p in portraits][:3]
+            people = [(f"{p} ({labels[p]})", as_ref(portraits[p]), portraits[p]["sha256"]) for p in faces]
+            shown = [f"{p} ({labels[p]})" for p in who if p in in_photo]
 
             def plan_image(scene=scene, card=card, people=people, shown=shown, ref=product, sha=product_sha,
-                           source=product_from):  # fmt: skip
+                           source=product_from, who=who):  # fmt: skip
                 return plan_scene_image(
                     model=s.image_model,
                     scene=scene,
@@ -1054,13 +1088,13 @@ def run_job(ctx: Context, job: dict) -> None:
                     cast=cast_line(card, sheet),
                     people=people,
                     in_photo=shown,
+                    world=world_line(card, sheet) if sheet is not None else None,
+                    headcount=len(who),
                 )
 
             image = run_media_stage(ctx, job, "image", idx, plan_image)
             if product is None:  # no photo: this first picture is the product's reference from now on
                 product, product_sha, product_from = as_ref(image), image["sha256"], "picture"
-        if len(who) == 1 and who[0] not in faces and who[0] not in in_photo:
-            faces[who[0]] = image  # one person alone: their face for every later shot
         repo.set_scene_asset(ctx.db, job_id, idx, "image", str(image["id"]))
         images[idx] = image
     if job.get("phase", "video") == "images":
@@ -1164,6 +1198,8 @@ def estimate_board_usd(
         for i, sc in filmed
         if (sc.image_source == "generate" and not is_chained(board, i, sc)) or i in extend
     )
+    sheet = AdStructure.model_validate(board.structure).sheet if board.structure else None
+    images += len(portrait_people(board, sheet)) * cost_usd(s.text_image_model, Usage(images=1))  # D37
     video = sum(cost_usd(s.video_model, Usage(seconds=render_seconds(sc.duration_s))) for _, sc in filmed)
     if voice != "none":
         video += sum(voice_est_usd(s, sc.voiceover) for sc in scenes if sc.voiceover.strip())

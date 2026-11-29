@@ -53,6 +53,8 @@ export const HELP = {
     'Your story ends on a logo or brand on screen, so we make it as the end card: your product name, offer and button on a plain background, with the spoken line. The video AI writes letters and logos badly, so this is sharper and free.',
   cast_world:
     'Who and what is in your ad, the same in every scene: the product, the people, the place, the light, the look and what never to show. Taken from your words where you gave them ("yours") and guessed by the AI where you did not ("AI\'s guess"). The scenes below were written with it, and every clip is built from it: press Edit to change an entry, and it becomes yours in every scene.',
+  cast_portraits:
+    'One picture of each person, made first from their entry in "Cast and world" (about 0.04 EUR each). Every scene picture gets the portraits of the people in it, so each person keeps their own face and two people never share one.',
   guesses:
     'What the AI used for this scene. "Yours" comes from your words; "AI\'s guess" fills a gap you left. Press Edit to change one: what you type becomes yours and goes into this scene\'s clip.',
   length_line:

@@ -52,14 +52,15 @@ def test_a_long_story_is_kept_whole_and_every_clip_fits(client, ctx, session_id,
     for scene, clip in zip(board["scenes"], clips, strict=True):
         assert clip["chars"] <= MAX_PROMPT and clip["too_long_by"] == 0
         assert scene["motion_prompt"] in clip["text"]  # the scene's own text, word for word
-        assert clip["notes"] == "short" and scene["notes_short"]  # the notes, cut down for this scene
+        assert clip["notes"] == "none"  # D37: the notes reach the clip through the cast and world sheet only
 
     to_video(client, ctx, session_id, job["id"])
     worker.run_once(ctx)
     sent = [r.arguments["prompt"] for r in ctx.media.submits if r.kind == "video"]
     assert sent == [c["text"] for c in clips]  # the preview is exactly what the video AI gets
-    picture = next(r for r in ctx.media.submits if r.kind == "image")
-    assert board["notes"] in picture.arguments["prompt"]  # the picture AI (50,000 characters) gets them all
+    picture = next(r for r in ctx.media.submits if r.kind == "image" and "portrait" not in r.arguments["prompt"][:20])
+    # D37: each picture stands alone (its place and look from the sheet), never the story's notes.
+    assert "Place and look:" in picture.arguments["prompt"] and board["notes"] not in picture.arguments["prompt"]
 
 
 def test_a_story_over_the_limit_is_refused_with_a_message(client, session_id, photo_bytes):

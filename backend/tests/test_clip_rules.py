@@ -39,7 +39,7 @@ def test_the_worst_case_is_exactly_the_budget():
     lengths = [len(clip_rules(**case)) for case in _every_case()]
     assert max(lengths) == RULES_MAX == 300
     separate = [len(clip_rules(**c)) for c in _every_case() if not c["continuous"]]
-    assert max(separate) == 170
+    assert max(separate) == 176  # D37: the "first N s" line names one simple action
     assert len(_rules(idx=0, count=1)) == 103  # one 5 s realistic scene: the shortest
 
 
@@ -50,7 +50,7 @@ def test_the_lines_are_word_for_word_the_plan():
         " film grade. Ends exactly on the given end image; move steadily toward it. Played 1.11x faster: keep"
         " moves slow. Continues from the previous scene's last frame, same move; no restart. End mid-movement."
     )
-    assert "Only the first 4 seconds are used: fit every beat in them." in _rules(used_s=4)
+    assert "Only the first 4 s are used: one simple action at natural speed." in _rules(used_s=4)
     assert "Spread the beats evenly over 10 seconds." in _rules(duration_s=10, used_s=10)
     no_photo = _rules(has_photo=False)
     assert "product as described above." in no_photo and "as in the photo" not in no_photo
