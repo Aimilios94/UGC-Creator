@@ -56,3 +56,13 @@ def place_whole_ad_line(scenes: list[dict], story: str) -> int | None:
     scenes[first]["voiceover"], scenes[src]["voiceover"] = scenes[src]["voiceover"], ""
     scenes[first]["voice_delay_s"] = 0.0
     return first
+
+
+def without_whole_ad_line(story: str) -> str:
+    """The story without its whole-ad voiceover paragraph, so the scene splitter never pastes the
+    line into the first or last shot's text (the video AI would read it as part of the shot)."""
+    if not whole_ad_line(story):
+        return story
+    paras = _paragraphs(story)
+    i = 0 if _LABEL.match(paras[0]) else len(paras) - 1
+    return "\n\n".join(paras[:i] + paras[i + 1 :])

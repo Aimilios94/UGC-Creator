@@ -79,3 +79,22 @@ def test_compose_starts_the_line_after_its_delay_and_does_not_hold_when_it_has_r
     spec = C.ComposeSpec(scenes=[voiced, quiet], master_ratio="9:16", platform="tiktok", cta_text="Shop")
     first = C.plan_timeline(spec)[0]
     assert first.duration == 2.0 and first.voice_start == 1.0 + C.VOICE_LEAD_S
+
+
+def test_whole_ad_voiceover_stays_out_of_the_shot_text():
+    """The owner's Volt story (29 Nov): the closing "Voiceover:" paragraph was pasted into the last
+    timed shot, so the video AI would have read the spoken line as part of the shot."""
+    from app.services.scene_splitter import split_story
+
+    story = (
+        "Fast sports ad, two players.\n\n"
+        "0:00–0:03 — Tunnel: she cracks open the can.\n\n"
+        "0:03–0:06 — Pitch: she sips and steps onto the grass.\n\n"
+        "0:06–0:10 — End: both players stand side by side, the can held forward.\n\n"
+        'Voiceover: "Zero crash. Crack it open and own the field.'
+    )
+    split = split_story(story)
+    assert len(split.beats) == 3
+    assert all("Zero crash" not in b.text and "Voiceover" not in b.text for b in split.beats)
+    assert "Zero crash" not in split.notes
+    assert whole_ad_line(story).startswith('"Zero crash')

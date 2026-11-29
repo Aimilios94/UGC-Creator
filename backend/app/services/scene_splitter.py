@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from ..models import MAX_PLANNED_SCENES, MAX_SCENES, MIN_SHOT_S
+from .voice_place import without_whole_ad_line
 
 Shape = Literal["time_ranges", "headings", "list", "paragraphs", "none"]
 SOURCE = {"time_ranges": "your timestamps", "headings": "your scene headings", "list": "your list"}
@@ -425,7 +426,7 @@ def _paragraphs(story: str) -> list[str]:
 
 def split_story(story: str) -> Split:
     """The story's scenes and notes, from the first shape that matches (see the module doc)."""
-    text = (story or "").strip()
+    text = without_whole_ad_line((story or "").strip())  # the voiceover is placed apart (voice_place)
     if not text:
         return Split("none", [], "")
     for find in (_time_ranges, _headings, _list):
