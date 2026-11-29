@@ -410,14 +410,24 @@ def mock_slots(brief: dict) -> dict:
         people.append({"id": "P2", "label": f"the {mate.group(1).lower()}",
                        "look": {"value": "early 20s, curly red hair, freckles, slim"},
                        "clothes": {"value": "white training shirt"}})  # fmt: skip
+    # Spectators or a crowd in the story are background people: no portrait (D38).
+    crowd = person and re.search(r"\b(spectators|crowd|fans|passers-by)\b", story, re.I)
+    if crowd:
+        people.append({"id": f"P{len(people) + 1}", "label": crowd.group(1).lower(), "role": "background",
+                       "look": {"value": "people in the stands"}, "clothes": {"value": "casual clothes"}})  # fmt: skip
     who = ["P1", "product"] if person else ["product"]
     cards = []
     for i, text in enumerate(texts):
         first = _first_sentence(text)
         both = mate and re.search(rf"\b{mate.group(1)}\b", text, re.I)
+        ids = ["P1", "P2", "product"] if both else list(who)
+        if crowd and re.search(rf"\b{crowd.group(1)}\b", text, re.I):
+            ids.insert(-1, people[-1]["id"])
+        acting = "P1 wants the moment to look easy: eyes on the goal, one quick glance at the product"
         cards.append(
             {
-                "who": ["P1", "P2", "product"] if both else who,
+                "who": ids,
+                "intent": {"value": acting if person else ""},
                 "action": {"value": first, "from_user": True} if first else {"value": f"shows {name} to the camera"},
                 "camera": {"value": "handheld phone, slow push in"},
                 "product_moment": {"value": "worn" if person else "held up to the camera"},

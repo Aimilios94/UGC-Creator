@@ -30,6 +30,9 @@ product. Headlines, the logo and the offer are added later, in editing.
 - If not, and the same person appears in two or more scenes, one front-view picture of them is
   made first and used as the reference for every picture of them.
 - Describe each person from their cast entry, the same way in every scene.
+- Main people (who act or matter to the story, at most 4) each get a portrait made first from
+  their entry, sent with every picture they are in. Background people (spectators, passers-by)
+  get no portrait: small and out of focus behind the main people.
 
 ## Without a product photo
 Pictures are made from text alone, from the same slots. The product line is the written

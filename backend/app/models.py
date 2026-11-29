@@ -247,6 +247,17 @@ class Storyboard(BaseModel):
     notes: str = Field(
         default="", max_length=STORY_MAX
     )  # optional style and world notes, added to every scene's instructions
+    # The notes when the scenes were written (D37). With a cast and world sheet the notes reach the
+    # pictures and clips through the sheet; a later edit of them is the user's and is added again.
+    notes_written: str = Field(default="", max_length=STORY_MAX)
+
+    def shot_notes(self) -> str:
+        """The notes every picture and clip gets on top of the sheet (D37): all of them without a
+        sheet, none with one, unless the user changed them after the scenes were written."""
+        if not self.structure or self.notes.strip() != self.notes_written.strip():
+            return self.notes
+        return ""
+
     # continuous (the default since D30): every scene flows into the next; separate: cuts between shots
     continuity: Literal["continuous", "separate"] = "continuous"
     # What stays the same in every scene (camera language, people, clothes, place, light), from the

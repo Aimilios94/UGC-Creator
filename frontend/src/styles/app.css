@@ -602,3 +602,19 @@ select.ideas { margin-top: 6px; width: 100%; max-width: 100%; color: var(--text-
   border-radius: 0.5rem;
   display: block;
 }
+
+/* D38: main or background, per person */
+.cast-roles {
+  margin: 0.5rem 0 0.75rem;
+}
+.cast-role {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.25rem 0;
+}
+.cast-role .seg {
+  display: inline-flex;
+  gap: 0.25rem;
+}

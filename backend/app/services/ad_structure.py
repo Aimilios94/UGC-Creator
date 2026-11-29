@@ -61,6 +61,10 @@ class Person(BaseModel):
     clothes: Slot = Field(default_factory=guess)
     unseen: Slot = Field(default_factory=guess)  # details off camera or on the hidden side (a back print)
     in_photo: bool = False  # the person in the product photo: that photo is their reference (plan A4)
+    # D38: "main" plays a part (an action, or matters to the story): a card and a portrait; "background"
+    # only needs to be there: no portrait, kept small and out of focus behind the main people.
+    role: Literal["main", "background"] = "main"
+    role_source: SlotSource = "ai_guess"
 
 
 class CastSheet(BaseModel):
@@ -110,6 +114,9 @@ class SceneCard(BaseModel):
     spoken_line: Slot = Field(default_factory=guess)  # the voiceover, word for word
     headline: Slot = Field(default_factory=guess)  # drawn by us in compose
     avoid: Slot = Field(default_factory=guess)  # this scene's extra negatives
+    # D38, the acting line: what each main person wants in this moment and what their eyes do about it
+    # (a task, never facial choreography), from the owner's acting guide.
+    intent: Slot = Field(default_factory=guess)
     length_s: int = Field(default=5, ge=2, le=10)
     length_source: SlotSource = "ai_guess"
     swap: Swap | None = None
@@ -146,7 +153,7 @@ class AdStructure(BaseModel):
 # --- key slots and gaps -------------------------------------------------------------------------
 SCENE_SLOTS = (
     "text", "action", "camera", "timeline", "start", "end", "product_moment",
-    "place_change", "spoken_line", "headline", "avoid",
+    "place_change", "spoken_line", "headline", "avoid", "intent",
 )  # fmt: skip
 SHEET_SLOTS = ("product", "product_unseen", "place", "time_light", "look", "camera_style", "never")
 PERSON_SLOTS = ("look", "clothes", "unseen")
@@ -293,6 +300,8 @@ def merge_structure(old: AdStructure, new: AdStructure | None, old_scenes=(), ne
             if p.id in people:
                 for name in PERSON_SLOTS:
                     setattr(p, name, _edited(getattr(p, name), getattr(people[p.id], name)))
+                if people[p.id].role != p.role:  # "Main" / "Background" switched on the page (D38)
+                    p.role, p.role_source = people[p.id].role, "user"
         cards = {c.uid: c for c in new.scenes if c.uid}
         for card in ad.scenes:
             edit = cards.get(card.uid) if card.uid else None
@@ -315,3 +324,25 @@ def merge_structure(old: AdStructure, new: AdStructure | None, old_scenes=(), ne
         if sc.motion_prompt.strip() != was.motion_prompt.strip():
             card.timeline = user(sc.motion_prompt.strip()) if sc.motion_prompt.strip() else guess()
     return ad
+
+
+MAX_MAIN = 4  # D38: at most this many main people get a portrait; the rest are background
+
+
+def main_ids(sheet) -> set[str]:
+    """The ids of the people who play a part (D38)."""
+    return {p.id for p in sheet.people if p.role == "main"} if sheet is not None else set()
+
+
+def cap_main(ad: AdStructure) -> None:
+    """Keep at most MAX_MAIN guessed main people: the ones in the fewest shots become background.
+    The user's own choice is never changed."""
+    mains = [p for p in ad.sheet.people if p.role == "main"]
+    if len(mains) <= MAX_MAIN:
+        return
+    shots = {p.id: sum(p.id in c.who.ids for c in ad.scenes) for p in mains}
+    order = {p.id: i for i, p in enumerate(ad.sheet.people)}
+    guessed = [p for p in mains if p.role_source != "user"]
+    # The fewest shots first; on a tie the one introduced last.
+    for p in sorted(guessed, key=lambda p: (shots[p.id], -order[p.id]))[: len(mains) - MAX_MAIN]:
+        p.role = "background"

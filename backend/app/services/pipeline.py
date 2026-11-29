@@ -31,11 +31,12 @@ from ..errors import BudgetExceeded
 from ..models import BrandKit, BrandSnapshot, Brief, ProductAnalysis, Scene, Storyboard, render_seconds
 from ..repository import Database
 from . import add_scenes, analyze, continuity, shorten, slot_filler, storyboard
-from .ad_structure import AdStructure
+from .ad_structure import AdStructure, main_ids
 from .compose import Branding, ComposeSpec, SceneInput, compose, fit_into, frame_at, probe_duration
 from .image_gen import (
     PERSON_IDX,
     PlannedRender,
+    background_line,
     cast_line,
     plan_extend_image,
     plan_person_image,
@@ -854,7 +855,7 @@ def portrait_people(board: Storyboard, sheet) -> list:
             continue
         card = cards.get(sc.uid)
         used |= set(card.who.ids if card else [])
-    return [p for p in sheet.people if p.id in used and not p.in_photo]
+    return [p for p in sheet.people if p.id in used and not p.in_photo and p.role == "main"]  # D38
 
 
 def is_chained(board: Storyboard, idx: int, scene: Scene) -> bool:
@@ -947,7 +948,7 @@ def clip_texts(s: Settings, board: Storyboard, brief: Brief) -> list[ClipText]:
             idx=i,
             count=n,
             style=brief.visual_style,
-            notes=board.notes,
+            notes=board.shot_notes(),
             continuous=board.continuity == "continuous",
             ends_on_next=i + 1 < n and ends_on_next_picture(board, i + 1, scenes[i + 1]),
             flows_out=flows_out(board, i),
@@ -1027,6 +1028,7 @@ def run_job(ctx: Context, job: dict) -> None:
     count = len(rows)
     sheet, cards = board_structure(board)
     labels = {p.id: p.label or "the person" for p in (sheet.people if sheet else [])}
+    mains = main_ids(sheet)
     in_photo = {p.id for p in (sheet.people if sheet else []) if p.in_photo}  # the photo is their reference
 
     def as_ref(asset: dict) -> InputImage:
@@ -1061,7 +1063,7 @@ def run_job(ctx: Context, job: dict) -> None:
         if is_chained(board, idx, scene):
             continue  # its starting picture is the previous clip's last frame, made in the video phase
         card = cards.get(scene.uid)
-        who = [p for p in (card.who.ids if card else []) if p in labels]
+        who = [p for p in (card.who.ids if card else []) if p in labels and p in mains]  # D38: main people
         if scene.image_source != "generate":
             image = use_own_image(ctx, job, idx, scene, brief.aspect_ratio)
         else:
@@ -1083,13 +1085,14 @@ def run_job(ctx: Context, job: dict) -> None:
                     product_text=product_text,
                     text_model=s.text_image_model,
                     style=brief.visual_style,
-                    notes=board.notes,
+                    notes=board.shot_notes(),
                     keep_same=board.keep_same if board.continuity == "continuous" else None,
                     cast=cast_line(card, sheet),
                     people=people,
                     in_photo=shown,
                     world=world_line(card, sheet) if sheet is not None else None,
                     headcount=len(who),
+                    background=background_line(card, sheet),
                 )
 
             image = run_media_stage(ctx, job, "image", idx, plan_image)
@@ -1138,7 +1141,7 @@ def run_job(ctx: Context, job: dict) -> None:
                 reference=as_input(image),
                 reference_sha256=image["sha256"],
                 style=brief.visual_style,
-                notes=board.notes,
+                notes=board.shot_notes(),
                 position=(idx, count),
                 continuous=board.continuity == "continuous",
                 flows_out=flows_out(board, idx),

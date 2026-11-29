@@ -113,7 +113,8 @@ Other rules:
   where the user said nothing: its people (by id), their look and clothes, the place, time and light,
   look, camera style and what to avoid, and for each scene who is in it, the action, how the product is
   shown and how it ends. Follow it in every scene so all scenes show the same people, clothes, place and
-  light; where the <story> says something else, the story wins.
+  light; where the <story> says something else, the story wins. A person marked "background" only
+  needs to be there: keep them small and out of focus behind the main people, never doing the action.
 - With a <sheet>, the clip text is built in code from the sheet and the user's own words, so:
   - motion_prompt is only the timeline for the scene's action as given: empty for a scene of 3 s or less
     (its action and end are enough), up to 3 time marks for 4-5 s, up to 5 for 10 s, each with how the
@@ -505,6 +506,7 @@ def write_storyboard(
     plan_joins(board, brief)
     for sc in board.scenes:
         sc.written_desc = sc.description  # a later edit of this text reaches the picture and clip too (D37)
+    board.notes_written = board.notes  # the sheet holds them; a later edit is added to every shot (D37)
     return board, call
 
 

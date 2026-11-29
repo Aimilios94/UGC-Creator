@@ -22,6 +22,11 @@ The owner's 8-shot ad with two players came out with clones and motion with no m
 4. **One action with a reason per clip.** A shot gets one visible action with its end state ("she lifts the can and drinks; ends with the can lowered, label to camera"), sized to its seconds: one action for up to 3 s, up to 3 beats for 5 s, 5 for 10 s; at most one camera move, with a reason. A shot of 3 s or less gets no time marks and no "fit every beat" line. A longer writer's timeline is left out in code and the shot's end moment is used instead.
 5. **Your edit reaches the picture too.** When "What happens" is changed after the writer, the picture and the clip use your words (the writer's picture and motion text for that shot are set aside).
 
+## Then: main and background people, the acting line (D38)
+
+- Each person is **main** (acts or matters to the story, at most 4) or **background** (only needs to be there). Only main people get a card, a portrait and "exactly N people"; background people are one line: "only in the background, small and out of focus". Switched on the page under Cast and world.
+- Each scene gets an **acting line** for its main people: what they want in this moment and what their eyes do about it, a task, never facial choreography (the core of the owner's acting guide; its full block is for dialogue scenes and too long for a 3-5 s clip), plus "Gaze engaged in the task, natural blinking, never a frozen stare."
+
 ## Not changed
 
 The video model (Kling) still takes one starting picture, so the faces must be right in that picture: that is why the references go to the picture step. The end card, voiceover and length rules stay as they are.

@@ -153,7 +153,7 @@ function portraitPeople(board, n = board?.scenes.length ?? 0) {
     const card = structure.scenes.find((c) => c.uid && c.uid === s.uid);
     for (const id of card?.who.ids ?? []) used.add(id);
   });
-  return structure.sheet.people.filter((p) => used.has(p.id) && !p.in_photo);
+  return structure.sheet.people.filter((p) => used.has(p.id) && !p.in_photo && p.role !== 'background'); // D38
 }
 
 const PERSON_IDX = 100; // a portrait's picture number: 100 + the person's place in the list
@@ -461,13 +461,14 @@ function SlotList({ rows, onEdit, disabled }) {
 const countGuesses = (rows) => rows.filter((r) => r[3] === 'ai_guess').length;
 const guessText = (k) => (k === 0 ? 'all from your words' : `${k} AI’s ${k === 1 ? 'guess' : 'guesses'}`);
 
-function CastWorld({ structure, onEdit, disabled }) {
+function CastWorld({ structure, onEdit, onRole, disabled }) {
   if (!structure) return null;
   const sheet = structure.sheet;
   const rows = [];
   const product = sheet.product;
   if (product.value) rows.push(['product', 'Product', product.value, product.source, ['sheet', 'product']]);
   sheet.people.forEach((p, pi) => {
+    if (p.role === 'background') return; // D38: background people need no card of their own
     const name = p.label ? `${p.label[0].toUpperCase()}${p.label.slice(1)} (${p.id})` : p.id;
     for (const [k, part] of PERSON_ROWS) if (p[k].value) rows.push([`${p.id}-${k}`, `${name}: ${part}`, p[k].value, p[k].source, ['sheet', 'people', pi, k]]);
   });
@@ -485,6 +486,29 @@ function CastWorld({ structure, onEdit, disabled }) {
         <p className="clip-over small" role="alert">
           <AlertTriangle size={14} aria-hidden="true" /> {structure.cast_note}. Make each person different below (hair, age, clothes), so the pictures never give two people one face.
         </p>
+      )}
+      {onRole && sheet.people.length > 0 && (
+        <div className="cast-roles">
+          <p className="small">
+            Who plays a part <Help text={HELP.cast_role} />
+          </p>
+          {sheet.people.map((p, pi) => (
+            <div key={p.id} className="cast-role">
+              <span className="small">{p.label ? `${p.label[0].toUpperCase()}${p.label.slice(1)}` : p.id} ({p.id})</span>
+              <div className="seg" role="group" aria-label={`${p.label || p.id}: main or background`}>
+                {[
+                  ['main', 'Main'],
+                  ['background', 'Background'],
+                ].map(([v, label]) => (
+                  <button key={v} type="button" className={`btn btn-small ${p.role === v ? 'btn-secondary' : 'btn-ghost'}`} aria-pressed={p.role === v} onClick={() => onRole(pi, v)} disabled={disabled || p.role === v}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {p.role_source !== 'user' && <span className="muted small">AI's guess</span>}
+            </div>
+          ))}
+        </div>
       )}
       <SlotList rows={rows} onEdit={onEdit} disabled={disabled} />
     </details>
@@ -520,6 +544,7 @@ function SceneGuesses({ structure, scene, last, onEdit, disabled }) {
   const rows = [['who', 'Who is in it', names.join(', '), card.who.source, null]];
   // The action reaches the clip only when the scene has no text of its own from the story.
   if (card.action.value && !card.text.value) rows.push(['action', 'What happens', card.action.value, card.action.source, at('action')]);
+  if (card.intent?.value) rows.push(['intent', 'What they want (acting)', card.intent.value, card.intent.source, at('intent')]);
   if (card.product_moment.value) rows.push(['moment', 'How the product is shown', card.product_moment.value, card.product_moment.source, at('product_moment')]);
   if (card.place_change.value) rows.push(['place', 'Place or light here', card.place_change.value, card.place_change.source, at('place_change')]);
   if (last && card.end.value) rows.push(['end', 'How the ad ends', card.end.value, card.end.source, at('end')]);
@@ -715,6 +740,11 @@ function StoryboardStep({ job, onChange, readOnly }) {
     const key = path.at(-1);
     if ((owner[key].value || '').trim() === value.trim()) return;
     owner[key] = { value: value.trim(), source: value.trim() ? 'user' : 'ai_guess' };
+    change({ ...board, structure });
+  };
+  const setRole = (pi, role) => {
+    const structure = structuredClone(board.structure);
+    Object.assign(structure.sheet.people[pi], { role, role_source: 'user' }); // D38
     change({ ...board, structure });
   };
   const undoSwap = (scene) => {
@@ -1032,7 +1062,7 @@ function StoryboardStep({ job, onChange, readOnly }) {
           <span className="muted small fold-sum">{board.notes ? 'Added to every scene' : 'None: the scenes speak for themselves'}</span>
         </summary>
         <p className="muted small">
-          Anything that is true for the whole ad: look, place, weather, light, colours, camera rules. It is added to every scene&rsquo;s instructions, so all scenes match. Leave it empty if you are not sure.
+          Anything that is true for the whole ad: look, place, weather, light, colours, camera rules. It is read into &ldquo;Cast and world&rdquo; when the scenes are written, so all scenes match; a change you make here later is added to every scene&rsquo;s instructions. Leave it empty if you are not sure.
         </p>
         <AutoTextarea
           minRows={3}
@@ -1045,7 +1075,7 @@ function StoryboardStep({ job, onChange, readOnly }) {
         {board.notes && <CharCount value={board.notes} max={STORY_MAX} label="The notes" />}
       </details>
 
-      <CastWorld structure={board.structure} onEdit={editSlot} disabled={disabled} />
+      <CastWorld structure={board.structure} onEdit={editSlot} onRole={setRole} disabled={disabled} />
 
       {flags.length > 0 && (
         <div className="notice flag-notice" role="status">

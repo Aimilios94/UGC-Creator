@@ -78,6 +78,7 @@ def plan_scene_image(
     in_photo: list[str] = (),
     world: str | None = None,
     headcount: int = 0,
+    background: str = "",
 ) -> PlannedRender:
     """`keep_same` is set in a continuous shot (D30): then the picture is also the scene's first moment
     as the continuity check wrote it, with what stays the same in every scene. A shot after a cut
@@ -105,6 +106,8 @@ def plan_scene_image(
         count = {1: "one person", 2: "two people", 3: "three people"}.get(headcount, f"{headcount} people")
         prompt += (f" Exactly {count} in this shot: " if headcount else " People in this shot: ") + cast.strip()
         prompt += "" if prompt.endswith(".") else "."
+    if background.strip():
+        prompt += f" Only in the background, small and out of focus behind them: {background.strip()}."
     for name in in_photo:
         prompt += (
             f" Reference photo 1 also shows {name}: keep exactly the same person (face, skin tone, hair, age and"
@@ -125,7 +128,7 @@ def plan_scene_image(
             prompt += " First moment of the shot: " + scene.starts.strip()
         if keep_same.strip():
             prompt += " Same in every scene: " + keep_same.strip()
-    if notes.strip() and world is None:
+    if notes.strip():  # with a sheet, only notes the user changed after the scenes were written (D37)
         prompt += " Style and world for the whole ad: " + notes.strip()
     line = {"photo": FIDELITY, "picture": FROM_FIRST, "text": FROM_TEXT}[product_from]
     prompt += line.format(product=product_text.strip().rstrip(".") or "as in the brief")
@@ -169,8 +172,8 @@ def cast_line(card, sheet) -> str:
     lines = []
     for pid in card.who.ids:
         p = by_id.get(pid)
-        if p is None:
-            continue
+        if p is None or p.role != "main":
+            continue  # background people are said as a group (D38)
         bits = [
             x
             for x in (p.look.value.strip(), f"wears {p.clothes.value.strip()}" if p.clothes.value.strip() else "")
@@ -240,3 +243,12 @@ def plan_person_image(*, model: str, person, aspect_ratio: str, seed: int, style
         cache_key=key,
         usage=Usage(images=1),
     )
+
+
+def background_line(card, sheet) -> str:
+    """The shot's background people as a group (D38): no face of their own, small and out of focus."""
+    if card is None or sheet is None:
+        return ""
+    by_id = {p.id: p for p in sheet.people}
+    names = [by_id[i].label or "people" for i in card.who.ids if i in by_id and by_id[i].role == "background"]
+    return ", ".join(dict.fromkeys(n for n in names if n))

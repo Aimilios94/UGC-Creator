@@ -24,6 +24,11 @@ ad, so each clip must join the next with no visible jump.
   seconds from the start of the clip ("0-2 s: ... 2-5 s: ..."). A longer writer's timeline is
   left out of the clip.
 - Describe only the people in this shot, each as their cast card says; never name anyone else.
+- Main people get an acting line (from the owner's acting guide): what they want in this moment
+  and what their eyes do about it, as a task with verbs ("wants to prove she is ready: eyes on the
+  pitch ahead, one quick check of the can, back to the goal"). Never facial choreography ("brows
+  lift") or emotion words ("happily"). Background people only need to be there: small, out of
+  focus, no action and no acting line.
 - Lengths come from the length planner: 5 s first; 10 s when the action needs it or the user
   asked for it.
 
@@ -61,8 +66,8 @@ lens. Describe only the cast in the shot.
 ## The clip budget
 The video AI reads at most 2,500 characters per clip. Code builds each clip's text from the
 slots with a fixed budget per part, so write short, exact phrases:
-- movement (action, camera, timeline): up to 1,000 characters (up to 1,400 when other parts are short);
-- who and the product: up to 400;
+- movement (action, acting line, camera, timeline): up to 880 characters (up to 1,400 when other parts are short);
+- who, the eyes line, the background and the product: up to 520;
 - start and end: up to 180 each;
 - place, light and look: up to 250;
 - fixed rules: 300, added by code.

@@ -111,19 +111,20 @@ def split_end_card(board: Storyboard, end_card_s: float) -> bool:
     return True
 
 
-def _people(card) -> set[str]:
-    return {i for i in (card.who.ids if card else []) if i != "product"}
+def _people(card, mains: set[str] | None = None) -> set[str]:
+    """The people in the shot; with `mains`, only the ones who play a part (D38)."""
+    return {i for i in (card.who.ids if card else []) if i != "product" and (mains is None or i in mains)}
 
 
 def _place(card) -> str:
     return card.place_change.value.strip().casefold() if card else ""
 
 
-def changes_scene(prev_card, card) -> bool:
+def changes_scene(prev_card, card, mains: set[str] | None = None) -> bool:
     """Someone new (not in the shot before) or another place: the shot needs its own picture. D37: a
     person who joins gets a picture made with their portrait; flowing on from the last frame would
     leave them with no face of their own."""
-    a, b = _people(prev_card), _people(card)
+    a, b = _people(prev_card, mains), _people(card, mains)
     if a and b and b - a:
         return True
     return _place(prev_card) != _place(card)
@@ -134,9 +135,11 @@ def plan_joins(board: Storyboard, brief: Brief) -> Storyboard:
     "How it's cut" choice, the story's own cuts (already on the shots) and the structure's cards."""
     from .ad_structure import AdStructure  # imports this package's models
 
-    cards = {}
+    cards, mains = {}, None
     if board.structure:
-        cards = {c.uid: c for c in AdStructure.model_validate(board.structure).scenes if c.uid}
+        ad = AdStructure.model_validate(board.structure)
+        cards = {c.uid: c for c in ad.scenes if c.uid}
+        mains = {p.id for p in ad.sheet.people if p.role == "main"}  # D38: extras joining need no cut
     mode = brief.cutting
     story_cuts = any(sc.join == "cut" for sc in board.scenes[1:] if sc.kind == "clip")
     if mode == "auto" and not story_cuts and fast_story(brief.story):
@@ -151,7 +154,7 @@ def plan_joins(board: Storyboard, brief: Brief) -> Storyboard:
             sc.join = "flow"
         elif mode in ("cuts", "separate") or sc.kind == "card":
             sc.join = "cut"
-        elif changes_scene(prev, card):
+        elif changes_scene(prev, card, mains):
             sc.join = "cut"
         elif mode == "flowing":
             sc.join = "flow"

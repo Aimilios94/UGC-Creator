@@ -39,6 +39,8 @@ FIRST_N = "Only the first {n} s are used: one simple action at natural speed."
 TEN_SECONDS = "Spread the beats evenly over 10 seconds."
 CONTINUES = "Continues from the previous scene's last frame, same move; no restart."
 END_MID = "End mid-movement."
+# D38, from the owner's acting guide: the one safety line against dead faces, with the acting task.
+LIVING_EYES = "Gaze engaged in the task, natural blinking, never a frozen stare."
 
 
 def speed_label(clip_s: int, scene_s: int) -> str:
@@ -159,9 +161,9 @@ class ClipText:
 # Every clip is built from the structure's slots, most important part first, each part within its
 # budget, so the text is planned to fit instead of cut afterwards. The budgets add up to 2,310.
 TOTAL_MAX = 2310
-MOVE_MAX = 1000  # the movement: the action, the camera and the timeline
+MOVE_MAX = 880  # the movement: the action, the acting line (D38), the camera and the timeline
 MOVE_BORROW_MAX = 1400  # the movement may borrow what the other parts leave unused, up to this
-WHO_MAX = 400  # who is in the shot and the product
+WHO_MAX = 520  # who is in the shot, the eyes line, the background and the product (D38: was 400)
 FLOW_PART_MAX = 180  # each of "Starts" and "Ends"
 FLOW_PART_SHORT = 120  # each, when the clip would pass the total
 PLACE_MAX = 250  # place, light, look
@@ -258,10 +260,13 @@ def _clause_cut(text: str, room: int) -> str:
 def _who_part(card, sheet, room: int) -> str:
     """Who is in the shot (only the people in it) and the product: the product kept whole first."""
     people = {p.id: p for p in sheet.people}
-    lines = []
+    lines, extras = [], []
     for pid in card.who.ids:
         p = people.get(pid)
         if p is None:
+            continue
+        if p.role != "main":  # D38: background people as a group, no look of their own
+            extras.append(p.label or "people")
             continue
         bits = [b for b in (p.label, p.look.value.strip(), p.clothes.value.strip()) if b]
         lines.append(f"{p.id}, " + ", ".join(bits))
@@ -276,6 +281,10 @@ def _who_part(card, sheet, room: int) -> str:
             product += " " + sheet.product_unseen.value.strip()
     count = {1: "one person", 2: "two people", 3: "three people"}.get(len(lines), f"{len(lines)} people")
     people_txt = (f"In shot, exactly {count}: " + "; ".join(lines) + ".") if lines else ""
+    if lines:
+        people_txt += " " + LIVING_EYES
+    if extras:
+        people_txt += f" Only in the background, small and out of focus: {', '.join(dict.fromkeys(extras))}."
     if sheet.product.locked and sheet.product.source == "user":
         product_room = max(len(product), 0)  # the user's own product words (no photo, A6): never cut
     else:
@@ -358,6 +367,8 @@ def build_clip(
     camera = f"Camera: {_sentence(camera)}" if camera else ""
     raw = {"action": len(action), "timeline": len(timeline)}  # the user's own text, as typed
     action, timeline = _sentence(action, mine=True), _sentence(timeline, mine=timeline_mine)
+    # D38: the acting line (what each main person wants now, the eyes' task) right after the action.
+    intent = _sentence(card.intent.value, mine=card.intent.locked) if not card.intent.empty else ""
 
     who = _who_part(card, sheet, WHO_MAX)
     starts = scene.starts.strip() if continuous and idx > 0 and flows_in else ""
@@ -391,7 +402,9 @@ def build_clip(
     move_room = max(move_room, min(own_len, MOVE_BORROW_MAX))
     pieces = []
     left = move_room - own_len
-    for text, mine in ((action, action_mine), (camera, card.camera.locked), (timeline, timeline_mine)):
+    for text, mine in (
+        (action, action_mine), (intent, card.intent.locked), (camera, card.camera.locked), (timeline, timeline_mine)
+    ):  # fmt: skip
         if not text:
             continue
         if mine:
@@ -415,8 +428,16 @@ def build_clip(
     room = TOTAL_MAX - len(body) - len(rules)
     # Each shot's text stands alone (D37): the story's notes name people and shots that are not in
     # this one (three clones in the Volt Ignite ad), so with a sheet the place, light and look come
-    # from the sheet only.
+    # from the sheet; `notes` is set only when the user changed them after the scenes were written.
     used_notes = "none"
+    if notes.strip() and room > 80:
+        full = f" Style and world: {notes.strip()}"
+        if len(full) <= room:
+            body, used_notes = body + full, "full"
+        else:
+            label = " Style and world (short): " if scene.notes_short.strip() else " Style and world: "
+            body += label + fit_text(scene.notes_short.strip() or notes, room - len(label))
+            used_notes = "short"
     body = body[: MAX_PROMPT - len(rules)]  # only if the user sends a too-long scene on anyway; the page blocks it
     text = body + rules
     parts = [

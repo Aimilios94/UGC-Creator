@@ -35,6 +35,7 @@ from .ad_structure import (
     Question,
     SceneCard,
     Slot,
+    cap_main,
     user,
 )
 from .analyze import brief_block
@@ -69,6 +70,11 @@ class PersonOut(BaseModel):
         description="Age range, hair colour and style, skin tone, build, and one visible feature no one else has",
     )
     clothes: SlotOut = Field(default_factory=SlotOut, description="What they wear, with colours")
+    role: Literal["main", "background"] = Field(
+        default="main",
+        description='"main" when they do something in a shot or matter to the story; "background" when they '
+        "only need to be there (spectators, passers-by, a crowd)",
+    )
     unseen: SlotOut = Field(default_factory=SlotOut, description="Details off camera or on the hidden side")
 
 
@@ -96,6 +102,11 @@ class CardOut(BaseModel):
     place_change: SlotOut = Field(default_factory=SlotOut, description="Only if this scene's place or light differs")
     end: SlotOut = Field(default_factory=SlotOut, description="The last moment; for the last scene, how the ad ends")
     spoken_line: SlotOut = Field(default_factory=SlotOut, description="Only the user's own spoken words, else empty")
+    intent: SlotOut = Field(
+        default_factory=SlotOut,
+        description="For each main person in the shot: what they want in this moment and what their eyes do "
+        "about it, as a task (never facial choreography or emotion words); empty with no main person",
+    )
 
 
 class ParagraphUse(BaseModel):
@@ -133,7 +144,10 @@ Read the user's brief, the photo analysis and the user's story into the structur
   every other, so the pictures never give two people one face: look gives the age range, hair colour
   and style, skin tone, build and one visible feature no one else in the ad has (freckles, glasses, a
   headband, a beard...); clothes differ in colour or kind. The story's words for a person win; add
-  only what it leaves out (from_user false). The product's own look is given in code:
+  only what it leaves out (from_user false). role: "main" for a person who does something in a shot or
+  matters to the story (at most 4), "background" for people who only need to be there (spectators,
+  passers-by, a crowd); a background person gets a short look and no feature of their own.
+  The product's own look is given in code:
   do not describe it. product_unseen: only visible details the photo or the user's text cannot show
   (the back, the inside, the other side), never facts the user did not give (sizes, capacity,
   materials, features, claims); empty when there are none.
@@ -146,7 +160,11 @@ Read the user's brief, the photo analysis and the user's story into the structur
   (how the product is shown), place_change (this scene's own place or light whenever it differs from
   the sheet: when the story moves between places, give each scene its own, and keep the sheet's place
   to the main one), end (the last moment; for the last scene, how the ad ends), spoken_line (only words
-  the user wrote to be said, word for word; otherwise empty).
+  the user wrote to be said, word for word; otherwise empty), intent (the acting line: for each main
+  person in the shot, what they want in this moment and what their eyes do about it, as one short task
+  with verbs, for example "P1 wants to prove she is ready: eyes on the pitch ahead, one quick check of
+  the can, back to the goal"; never facial choreography such as "brows lift" or emotion words such as
+  "happily"; empty when no main person is in the shot).
 - Fill every key slot: who, action, product_moment, the sheet's place and the last scene's end.
   When the user did not say, guess, and set from_user false: the page marks it "AI's guess".
 - from_user is true only when the value appears word for word in the user's text. A value you
@@ -345,6 +363,7 @@ def build_structure(
             look=_slot(p.look, text, words),
             clothes=_slot(p.clothes, text, words),
             unseen=_slot(p.unseen, text, words),
+            role=p.role,
         )
         for p in {p.id: p for p in s.people}.values()  # one entry per id
     ]
@@ -379,6 +398,7 @@ def build_structure(
                 product_moment=_slot(c.product_moment, text, words),
                 place_change=_slot(c.place_change, text, words),
                 end=_slot(c.end, text, words),
+                intent=_slot(c.intent, text, words),
                 spoken_line=spoken if spoken.source == "user" else Slot(),  # only the user's own words
                 length_s=beat.seconds if beat and beat.seconds else 5,
                 length_source="user" if beat and beat.seconds else GUESS,
@@ -395,6 +415,7 @@ def build_structure(
         merged=list(split.messages),
         questions=questions,
     )
+    cap_main(ad)  # D38: at most 4 main people
     fill_gaps(ad)
     return ad
 
@@ -475,7 +496,7 @@ def cast_problems(ad: AdStructure) -> list[str]:
     """People who could come out with one face (D37): two who share hair colour and clothes, and a
     guessed look with no age or hair. The user's own words are never counted against them."""
     out = []
-    people = ad.sheet.people
+    people = [p for p in ad.sheet.people if p.role == "main"]  # background people need no face of their own
     for p in people:
         clear = "hair" in _norm(p.look.value) and AGE.search(p.look.value)
         if p.look.source == GUESS and not p.in_photo and not clear:

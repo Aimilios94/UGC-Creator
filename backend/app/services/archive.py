@@ -96,7 +96,7 @@ def _picture_prompts(ctx: Context, job: dict, brief: Brief, board: Storyboard) -
                 product=product,
                 product_sha256=job.get("upload_sha256") or "",
                 style=brief.visual_style,
-                notes=board.notes,
+                notes=board.shot_notes(),
                 keep_same=board.keep_same if board.continuity == "continuous" else None,
             ).request.arguments["prompt"]
     return out

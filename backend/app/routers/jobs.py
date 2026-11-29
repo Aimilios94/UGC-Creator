@@ -286,7 +286,7 @@ def merge_board(new: Storyboard, old: Storyboard, *, lock_images: bool, has_phot
         if sc.image_source == "product" and not has_photo:
             raise HTTPException(status_code=422, detail="This ad has no product photo: choose another picture.")
         scenes.append(sc)
-    return with_structure(new.model_copy(update={"scenes": scenes}), old)
+    return with_structure(new.model_copy(update={"scenes": scenes, "notes_written": old.notes_written}), old)
 
 
 def with_structure(new: Storyboard, old: Storyboard | None) -> Storyboard:

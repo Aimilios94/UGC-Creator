@@ -100,7 +100,7 @@ def test_a_picture_gets_its_peoples_portraits_and_no_story_notes():
     plan = plan_scene_image(
         model="m", scene=_scene(), aspect_ratio="9:16", seed=1,
         product=InputImage(data=b"p", content_type="image/jpeg"), product_sha256="p",
-        notes="Keep the same lead plus a brunette teammate when shown. 8 cuts of 3 s.",
+        notes="",  # board.shot_notes(): the notes are in the sheet (see the test below)
         keep_same="Same lead blonde and brunette teammate when shown.",
         cast="P1 (the lead): ...; P2 (the teammate): ...",
         people=[("P1 (the lead)", face1, "f1"), ("P2 (the teammate)", face2, "f2")],
@@ -124,12 +124,19 @@ def test_every_person_in_a_shot_is_named_even_with_long_looks():
     assert "In shot, exactly two people: P1, the lead" in clip.text and "; P2, the teammate" in clip.text
 
 
-def test_the_story_notes_stay_out_of_the_clip():
+def test_the_story_notes_reach_the_shots_only_through_the_sheet_unless_edited_later():
+    notes = "Keep the same lead plus a brunette teammate when shown. 8 cuts of 3 s."
+    board = Storyboard(
+        title="t", cta_text="Buy", scenes=[_scene(uid="a")], hooks=[{"formula": "pov", "text": "h"}] * 3,
+        notes=notes, notes_written=notes, structure=_ad([SceneCard(uid="a")]).model_dump(mode="json"),
+    )  # fmt: skip
+    assert board.shot_notes() == ""  # read into the sheet when the scenes were written
     card = SceneCard(who=CastRefs(ids=["P1", "product"]))
-    clip = clip_prompt(
-        _scene(seconds=5), card=card, sheet=_sheet(), idx=0, count=1, notes="A brunette teammate when shown."
-    )
+    clip = clip_prompt(_scene(seconds=5), card=card, sheet=_sheet(), idx=0, count=1, notes=board.shot_notes())
     assert "teammate" not in clip.text and "Style and world" not in clip.text and clip.notes == "none"
+    edited = board.model_copy(update={"notes": "Shot on grainy 16 mm film."})
+    assert edited.shot_notes() == "Shot on grainy 16 mm film."  # the user's later edit reaches every shot
+    assert board.model_copy(update={"structure": None}).shot_notes() == notes  # no sheet: as before
 
 
 # --- 4. one action sized to its seconds ----------------------------------------------------------
@@ -163,3 +170,62 @@ def test_an_edited_scene_uses_the_users_words_for_picture_and_clip():
     clip = clip_prompt(sc, card=card, sheet=_sheet(), idx=0, count=1)
     assert clip.text.startswith("She holds the ball under one foot.")
     assert "juggles" not in clip.text and "0.8-1.8 s" not in clip.text
+
+
+# --- D38: main or background people, and the acting line -----------------------------------------
+CROWD = Person(
+    id="P3", label="spectators", look=guess("people in the stands"), clothes=guess("casual"), role="background"
+)
+
+
+def test_background_people_get_no_portrait_no_card_check_and_no_cut():
+    from app.services.shots import changes_scene
+
+    board = Storyboard(
+        title="t", cta_text="Buy", continuity="separate", scenes=[_scene(uid="a")],
+        hooks=[{"formula": "pov", "text": "h"}] * 3,
+    )  # fmt: skip
+    ad = _ad([SceneCard(uid="a", who=CastRefs(ids=["P1", "P3", "product"]))], [LEAD, CROWD])
+    board.structure = ad.model_dump(mode="json")
+    assert [p.id for p in portrait_people(board, ad.sheet)] == ["P1"]
+    assert cast_problems(ad) == []  # a vague crowd is fine
+    before, after = SceneCard(who=CastRefs(ids=["P1"])), SceneCard(who=CastRefs(ids=["P1", "P3"]))
+    assert changes_scene(before, after) and not changes_scene(before, after, {"P1", "P2"})
+
+
+def test_pictures_and_clips_keep_background_people_small_and_name_only_the_main_ones():
+    from app.services.image_gen import background_line, cast_line
+
+    sheet = _sheet(LEAD, CROWD)
+    card = SceneCard(
+        who=CastRefs(ids=["P1", "P3", "product"]), intent=guess("P1 wants to prove she is ready: eyes on the goal")
+    )
+    assert "P3" not in cast_line(card, sheet) and background_line(card, sheet) == "spectators"
+    plan = plan_scene_image(
+        model="m", scene=_scene(), aspect_ratio="9:16", seed=1,
+        product=InputImage(data=b"p", content_type="image/jpeg"), product_sha256="p",
+        cast=cast_line(card, sheet), headcount=1, background=background_line(card, sheet), world="",
+    )  # fmt: skip
+    prompt = plan.request.arguments["prompt"]
+    assert "Exactly one person in this shot" in prompt
+    assert "Only in the background, small and out of focus behind them: spectators." in prompt
+    clip = clip_prompt(_scene(seconds=5), card=card, sheet=sheet, idx=0, count=1).text
+    assert "In shot, exactly one person: P1, the lead" in clip and "people in the stands" not in clip
+    assert "Only in the background, small and out of focus: spectators." in clip
+    assert "P1 wants to prove she is ready: eyes on the goal." in clip
+    assert "Gaze engaged in the task, natural blinking, never a frozen stare." in clip
+
+
+def test_at_most_four_main_people_and_the_users_switch_wins():
+    from app.services.ad_structure import cap_main, merge_structure
+
+    people = [_person(f"P{i}", f"player {i}", f"{20 + i}, dark hair", f"kit {i}") for i in range(1, 7)]
+    cards = [SceneCard(who=CastRefs(ids=["P1", "P2", "P3", "P4"])), SceneCard(who=CastRefs(ids=["P1", "P5", "P6"]))]
+    people[5].role_source = "user"  # the user made P6 main: it stays
+    ad = _ad(cards, people)
+    cap_main(ad)
+    assert [p.id for p in ad.sheet.people if p.role == "main"] == ["P1", "P2", "P3", "P6"]
+    edit = ad.model_copy(deep=True)
+    edit.sheet.people[1].role = "background"
+    merged = merge_structure(ad, edit)
+    assert merged.sheet.people[1].role == "background" and merged.sheet.people[1].role_source == "user"
