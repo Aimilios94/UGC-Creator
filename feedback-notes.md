@@ -92,3 +92,13 @@ Two real ads on the deployed API (Cloud Run, image `0a07507`), no photo, Sport t
   - The clips drift from the scene text: scene 2 asked for a foot in a boot on wet grass and showed a sock on a bench with no boot; the "pitch edge" became an athletics track; "jogs toward the camera" became running away, in socks only.
   - The scene 1 picture in ad 1 shows a bare foot next to the sock: fine for "putting them on", but a bare foot is a weak shot for a sock product.
 - **Deploy finding (fixed):** Cloud Run answers 411 to a POST with no body, so the scheduled cleanup would have failed every run; the workflow now sends an empty body.
+
+## Round 7 — the owner's own ads on the live site (28–29 Nov 2026)
+
+The owner made a fashion ad on the live site, a black hoodie with a large white print ("Kage Hoodie", a hoodie that is not the owner's own product; used as a sample only), Fashion theme, with their own pasted story. 4.65 EUR in total: a draft 0.02, ad 1 1.79, ad 2 2.84.
+
+- **Ad 1 (job `dccc9344`, 5 scenes, 20 s, 1.79 EUR):** the clips were made, then the final edit failed with an empty "ffmpeg failed:". Cause: out of memory at the worker's 1 GB (Cloud Run logged "Out-of-memory event"); the test ads had only 3 scenes. Fixed: the worker job has 4 GB, and a killed ffmpeg now says so. "Try again" redid only the edit (free) and the ad finished. The owner did not like the result and wrote a new, more detailed story.
+- **Ad 2 (job `d24bcfd2`, 8 scenes, 27 s, 2.84 EUR):** a story that fixes the person and the garment first ("Subject & Garment Lock"), sets pacing rules (about 2 s per cut, controlled camera so the chest print stays readable), then 7 shots and a voiceover. The app suggested 5 scenes; the owner kept 8. 7 pictures 0.25, 7 clips 2.55, voice 0.004. The owner: "it looks good"; the end card shows the name and the "Order now" button. It is now the README sample (result page, video, the 4 steps).
+- **Learned:** naming the person and the garment once at the top of the story, and asking for controlled camera moves, is what the owner did differently from ad 1, which they did not like.
+- **Open (not yet checked):** the finished ad is 27 s, but its scenes add up to 20 s (six of 2 s, one of 6 s, the 2 s end card). The long pasted voiceover is the likely cause (the edit may stretch to fit the speech). To check in the archive data or the job's assets before the next sample ad.
+- **Ops findings (fixed):** the first request after a quiet spell said "Cannot reach the server" (the API woke in 27 s). Now: a slim API image, gen2 and the CPU boost (about 15 s), and the page waits with "Waking up the server" (PR #6). The final-edit memory fix is above (PR #7).
