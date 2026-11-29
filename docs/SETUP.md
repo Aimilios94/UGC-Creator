@@ -124,7 +124,7 @@ docker build -f backend/Dockerfile -t $IMAGE . && docker push $IMAGE
 docker build -f backend/Dockerfile --target api -t $API_IMAGE . && docker push $API_IMAGE
 
 # Worker job: 45-minute task timeout, 1 retry, one task
-gcloud run jobs deploy ugc-worker --image=$IMAGE --command=python --args=-m,app.worker   --tasks=1 --parallelism=1 --task-timeout=45m --max-retries=1 --memory=1Gi --cpu=1   --service-account=ugc-worker@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/worker.env.yaml   --set-secrets=FAL_KEY=fal-key:latest,DATABASE_URL=database-url:latest,OPENAI_API_KEY=openai-api-key:latest,SENTRY_DSN=sentry-dsn:latest
+gcloud run jobs deploy ugc-worker --image=$IMAGE --command=python --args=-m,app.worker   --tasks=1 --parallelism=1 --task-timeout=45m --max-retries=1 --memory=4Gi --cpu=1   --service-account=ugc-worker@ugc-ad-builder.iam.gserviceaccount.com   --env-vars-file=deploy/gcp/worker.env.yaml   --set-secrets=FAL_KEY=fal-key:latest,DATABASE_URL=database-url:latest,OPENAI_API_KEY=openai-api-key:latest,SENTRY_DSN=sentry-dsn:latest
 
 # API service: scales to zero, at most 2 instances; no fal key (it never renders). gen2 and the
 # startup CPU boost shorten the wake-up from zero (27 s with the full image on gen1, about 15 s now)

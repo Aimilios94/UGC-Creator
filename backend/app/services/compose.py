@@ -153,6 +153,8 @@ class ComposeResult:
 def run(args: list[str], cwd: Path | None = None) -> str:
     proc = subprocess.run(args, cwd=cwd, capture_output=True, text=True)  # noqa: S603 - argument list, no shell; ffmpeg/ffprobe from PATH
     if proc.returncode != 0:
+        if proc.returncode < 0 and not proc.stderr.strip():  # killed by a signal, e.g. out of memory
+            raise ComposeError(f"{args[0]} was stopped (signal {-proc.returncode}); the worker may be short of memory")
         raise ComposeError(f"{args[0]} failed: {proc.stderr[-1500:]}")
     return proc.stdout
 
