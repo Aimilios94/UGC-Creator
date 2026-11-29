@@ -19,6 +19,13 @@
   <img src="docs/screenshots/video.jpg" width="640" alt="A real ad made on the live site: 8 scenes, 27 s, every shape, and what each AI step cost (2.84 EUR)" />
 </p>
 
+<details>
+<summary><b>▶ Watch the ad</b> (9:16, 27 s, sound on), made on the live site from one product photo and a pasted story</summary>
+
+https://github.com/user-attachments/assets/c7fc6d21-55d2-4c54-a7e7-1de98fc5dbb4
+
+</details>
+
 ## Status
 
 | Milestone | State |
@@ -45,15 +52,21 @@ The full plan: [docs/plan/ugc-v2-full-plan.md](docs/plan/ugc-v2-full-plan.md).
 
 1. **Brief.** Add a product photo (optional) and say what it is and who it is for. You can also paste your own story or script.
 2. **Storyboard.** A vision LLM reads the photo and writes the scenes. You edit everything: the text, the length, the starting picture of each scene, the voiceover and on-screen text, how the scenes connect, and the first line. Nothing paid is made before you approve, and the price is shown first.
-3. **Pictures, then video.** Your real photo is edited into each scene's setting, so the product stays the same, then animated. Voice, music, captions and the end card are added, and every shape is cut.
+3. **Pictures, then video.** Your real photo is edited into each scene's setting, so the product stays the same, then animated.
+4. **The finished ad.** Voice, music, captions and the end card are added, and every shape is cut. The result page shows the video, the story and what each AI step cost.
 
-<p align="center">
-  <img src="docs/screenshots/brief.jpg" height="420" alt="The brief: a product photo, what it is, the platform, theme and length" />
-  <img src="docs/screenshots/storyboard.jpg" height="420" alt="The storyboard from your own story: shots, pacing rules and the voiceover, pasted as written" />
-  <img src="docs/screenshots/cost.jpg" height="420" alt="The price before anything paid is made: 7 pictures and 7 clips, 2.80 EUR, under the 5 EUR cap per ad" />
-</p>
+<table align="center">
+  <tr>
+    <td align="center"><b>1. Brief</b><br /><img src="docs/screenshots/brief.jpg" height="360" alt="The brief: a product photo, what it is, the platform, theme and length" /></td>
+    <td align="center"><b>2. Your story</b><br /><img src="docs/screenshots/storyboard.jpg" height="360" alt="The storyboard from your own story: shots, pacing rules and the voiceover, pasted as written" /></td>
+  </tr>
+  <tr>
+    <td align="center"><b>3. The price, before you pay</b><br /><img src="docs/screenshots/cost.jpg" height="360" alt="The price before anything paid is made: 7 pictures and 7 clips, 2.80 EUR, under the 5 EUR cap per ad" /></td>
+    <td align="center"><b>4. The finished ad</b><br /><img src="docs/screenshots/video.jpg" height="360" alt="The finished ad: 8 scenes, 27 s, every shape, and what each AI step cost (2.84 EUR)" /></td>
+  </tr>
+</table>
 
-<sub>Screenshots of a real ad made on the live site with the real AI (29 Nov 2026): the brief, the story pasted in, the price shown before approving, and the result above.</sub>
+<sub>Screenshots of a real ad made on the live site with the real AI (29 Nov 2026): the brief, the story pasted in, the price shown before approving, and the finished ad.</sub>
 
 ## How it is built
 
