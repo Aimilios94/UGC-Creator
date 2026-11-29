@@ -196,3 +196,28 @@ def test_media_cache_hit_costs_nothing(client, ctx, session_id, photo_bytes):
     assert len(ctx.media.submits) == 6  # no new paid render
     hits = [r for r in _calls(ctx, job_id) if r["cache_hit"]]
     assert len(hits) == 1 and float(hits[0]["cost_usd"]) == 0
+
+
+def test_a_render_that_made_nothing_is_asked_again_with_a_new_seed(client, ctx, session_id, photo_bytes):
+    """A picture the AI refused to make (fal "no_media_generated"): the next try submits a fresh
+    render with another seed, never re-reads the failed one (owner's Volt test, 29 Nov)."""
+    from app.services.providers.media import MediaFailed
+
+    job_id = _approved_job(client, session_id, photo_bytes)
+    real_result = ctx.media.result
+    state = {"failed": False}
+
+    def refuse_once(model, prediction_id, kind):
+        if kind == "image" and not state["failed"]:
+            state["failed"] = True
+            raise MediaFailed("the picture AI made no picture for this prompt (no_media_generated)")
+        return real_result(model, prediction_id, kind)
+
+    ctx.media.result = refuse_once
+    worker.run_once(ctx)
+    assert repo.get_stage_run(ctx.db, job_id, "image", 0)["status"] == "failed"
+    first = ctx.media.submits[0].arguments["seed"]
+    worker.run_once(ctx)
+    again = [r for r in ctx.media.submits[1:] if r.arguments["prompt"] == ctx.media.submits[0].arguments["prompt"]]
+    assert again and again[0].arguments["seed"] != first
+    assert repo.get_stage_run(ctx.db, job_id, "image", 0)["status"] == "done"

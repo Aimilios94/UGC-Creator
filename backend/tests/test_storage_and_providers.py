@@ -180,3 +180,19 @@ def test_pydantic_ai_model_requests_are_disabled():
     from pydantic_ai import models
 
     assert models.ALLOW_MODEL_REQUESTS is False
+
+
+def test_fal_no_media_generated_is_a_hard_failure_without_the_prompt():
+    """The owner's Volt test (29 Nov): nano-banana answered 422 "no_media_generated" for one portrait.
+    Polling the same request again returns the same, so it is a failure, and the prompt fal echoes
+    back is not shown."""
+
+    class NoMedia(FakeFal):
+        def result(self, model, request_id):
+            err = RuntimeError("The model did not generate the expected output. 'prompt': 'secret words'")
+            err.status_code, err.error_type = 422, "no_media_generated"
+            raise err
+
+    with pytest.raises(MediaFailed, match="no_media_generated") as e:
+        FalMedia("k", client=NoMedia()).result("fal-ai/nano-banana", "req-123", "image")
+    assert "secret words" not in str(e.value)

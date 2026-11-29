@@ -424,6 +424,9 @@ def run_media_stage(
 
     planned = plan()
     req = planned.request
+    if sr and sr["status"] == "failed" and isinstance(req.arguments.get("seed"), int):
+        # The same prompt and seed gave nothing last time (a "no picture" block): ask with a new seed.
+        req.arguments["seed"] = (req.arguments["seed"] + 104729 * int(sr.get("attempt") or 1)) % 2**31
     est = cost_usd(req.model, planned.usage)
     # The exact text the model got, kept with the stage for the findings archive (D31).
     meta = {**meta, "sent": {k: req.arguments[k] for k in SENT_FIELDS if k in req.arguments}}

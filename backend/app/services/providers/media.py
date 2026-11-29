@@ -150,7 +150,20 @@ class FalMedia:
         return "queued"
 
     def result(self, model: str, prediction_id: str, kind: str) -> MediaResult:
-        return _parse_output(kind, self._client.result(model, prediction_id))
+        try:
+            out = self._client.result(model, prediction_id)
+        except Exception as e:  # noqa: BLE001 - fal's own error type
+            if getattr(e, "status_code", None) == 422:
+                # The render finished with nothing (often a false safety block): polling again
+                # returns the same, so it fails and the next try submits a fresh render. The fal
+                # message repeats the whole prompt, so it is not shown.
+                kind_word = "picture" if kind == "image" else "clip"
+                raise MediaFailed(
+                    f"the {kind_word} AI made no {kind_word} for this prompt "
+                    f"({getattr(e, 'error_type', None) or 'unprocessable'}); try again for a fresh one"
+                ) from e
+            raise
+        return _parse_output(kind, out)
 
     def download(self, result: MediaResult) -> bytes:
         if result.data is not None:
