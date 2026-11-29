@@ -67,9 +67,10 @@ class SceneInput:
     # (a little faster) and its last frame meets the cut.
     fit_clip: bool = False
     blend_out_s: float | None = None  # the blend into the next scene; None = the spec's crossfade_s
-    # Seconds the voice line may run before the scene must be held (D32): its own length plus the
-    # following quick cuts of the same part that say nothing. None = the scene's own length.
+    # Seconds the voice line may run before the scene must be held (D32): from its start to the end of
+    # the following shots that say nothing (`shots.voice_rooms`). None = the rest of the scene.
     voice_room_s: float | None = None
+    voice_delay_s: float = 0.0  # the line starts this long after the scene starts
 
 
 @dataclass
@@ -244,7 +245,9 @@ def plan_timeline(spec: ComposeSpec) -> list[SceneTiming]:
         if i < n - 1:
             blend = spec.crossfade_s if scene.blend_out_s is None else scene.blend_out_s
         target = scene.length_s or clip_s  # a clip shorter than its scene is held on its last frame
-        room = max(target, scene.voice_room_s or 0.0)  # the line may run over the part's next quick cuts
+        delay = min(max(0.0, scene.voice_delay_s), target) if scene.voice else 0.0
+        # The line may run on over the next shots that say nothing (shots.voice_rooms)
+        room = max(target - delay, scene.voice_room_s or 0.0, 0.1)
         tempo = 1.0
         need = scene.voice_s + VOICE_LEAD_S + VOICE_TAIL_S if scene.voice else 0.0
         if need > room:
@@ -252,7 +255,7 @@ def plan_timeline(spec: ComposeSpec) -> list[SceneTiming]:
         spoken = scene.voice_s / tempo if scene.voice else 0.0
         overflow = max(0.0, spoken + VOICE_LEAD_S + VOICE_TAIL_S - room) if scene.voice else 0.0
         duration = target + overflow
-        vs = t + VOICE_LEAD_S
+        vs = t + delay + VOICE_LEAD_S
         out.append(
             SceneTiming(
                 start=round(t, 3),

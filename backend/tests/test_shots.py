@@ -217,11 +217,12 @@ def test_the_end_card_is_free_and_never_filmed():
     assert board.scenes[2].join == "cut" and video2 < video and images2 <= images
 
 
-def test_one_spoken_line_runs_over_its_parts_quick_cuts():
+def test_one_spoken_line_runs_over_the_next_silent_shots():
     board = _board(4)
     for sc, part, line in zip(board.scenes, [1, 2, 2, 3], ["", "A long line over the cuts.", "", ""], strict=True):
         sc.part, sc.voiceover, sc.duration_s = part, line, 2
-    assert voice_rooms(board.scenes) == [2.0, 4.0, 2.0, 2.0]
+    # into the next part too (owner, 29 Nov 2026), up to the next spoken line or the end card
+    assert voice_rooms(board.scenes) == [2.0, 6.0, 4.0, 2.0]
 
 
 # --- compose: no frame held for a line that has room; the story's end card ---------------------------

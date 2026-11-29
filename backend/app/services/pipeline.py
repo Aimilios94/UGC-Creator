@@ -687,6 +687,7 @@ def run_compose_stage(ctx: Context, job: dict, brief: Brief, board: Storyboard) 
                         fit_clip=ends_on_next,
                         blend_out_s=CUT_BLEND_S[cut],
                         voice_room_s=rooms[pos],
+                        voice_delay_s=float(scene.voice_delay_s or 0.0),
                     )
                 )
             end_card_s = s.end_card_s

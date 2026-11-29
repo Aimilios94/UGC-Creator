@@ -159,13 +159,15 @@ def plan_joins(board: Storyboard, brief: Brief) -> Storyboard:
 
 
 def voice_rooms(scenes: list[Scene]) -> list[float]:
-    """Seconds each shot's spoken line may run: its own length plus the following shots of the same
-    part that say nothing, so one line can play over a part's quick cuts without holding a frame."""
+    """Seconds each shot's spoken line may run without holding a frame: from its start (the scene's
+    `voice_delay_s`) to the end of the scene, plus every following filmed shot that says nothing, up
+    to the next spoken line or the end card (owner, 29 Nov 2026: a line placed in any scene runs on
+    over the shots after it, not only over its own part's quick cuts)."""
     rooms = []
     for i, sc in enumerate(scenes):
-        room = float(sc.duration_s)
+        room = max(0.0, float(sc.duration_s) - float(sc.voice_delay_s or 0.0))
         for nxt in scenes[i + 1 :]:
-            if nxt.part != sc.part or nxt.voiceover.strip() or nxt.kind == "card":
+            if nxt.voiceover.strip() or nxt.kind == "card":
                 break
             room += nxt.duration_s
         rooms.append(room)

@@ -10,6 +10,7 @@ import AutoTextarea from '../components/AutoTextarea';
 import SoundCard from '../components/SoundCard';
 import CharCount, { STORY_MAX } from '../components/CharCount';
 import { ClipExact, ClipTooLong } from '../components/ClipFit';
+import VoiceTiming from '../components/VoiceTiming';
 import { useClipTexts } from '../lib/clips';
 import { KIND_LABEL, modelLabel } from '../lib/models';
 import { goToBrief } from '../lib/steps';
@@ -35,6 +36,10 @@ const sceneTitle = (s, i, scenes) => {
   const { scene, shot, shots } = shotInfo(scenes, i);
   const base = shots > 1 ? `Scene ${scene} · shot ${shot} of ${shots}` : `Scene ${scene}`;
   return `${base} · ${s.kind === 'card' ? 'End card' : ROLE_NAME[s.role] || s.role}`;
+};
+const shotName = (scenes, i) => {
+  const { scene, shot, shots } = shotInfo(scenes, i);
+  return shots > 1 ? `scene ${scene}, shot ${shot}` : `scene ${scene}`;
 };
 const MAX_SCENES = 20; // shots: the story sets the cuts (D32)
 const MAX_PLANNED = 5; // a length or a recommendation plans at most 5 scenes
@@ -1213,6 +1218,9 @@ function StoryboardStep({ job, onChange, readOnly }) {
                       <FieldLabel htmlFor={`v${i}`} text="Voiceover" help={HELP.voiceover} />
                       <input id={`v${i}`} className={cls(`scenes.${i}.voiceover`)} value={s.voiceover} onChange={onScene(i, 'voiceover')} maxLength={400} disabled={disabled} placeholder={sound.voice === 'none' ? 'No voiceover in this ad' : 'Nothing is said in this scene'} />
                       <Ideas ideas={s.voiceover_ideas} label="Pick a suggested line" onPick={(t) => editScene(i, 'voiceover', t)} disabled={disabled || sound.voice === 'none'} />
+                      {sound.voice !== 'none' && (
+                        <VoiceTiming scenes={board.scenes.slice(0, n)} i={i} name={(k) => shotName(board.scenes, k)} onScenes={(next) => change({ ...board, scenes: [...next, ...board.scenes.slice(n)] })} disabled={disabled} />
+                      )}
                     </div>
                     <div>
                       <FieldLabel htmlFor={`t${i}`} text="On-screen text" help={HELP.on_screen_text} />
@@ -1585,6 +1593,9 @@ function ImagesStep({ job, onChange, readOnly = false }) {
               <FieldLabel htmlFor={`iv${i}`} text="Voiceover" help={HELP.voiceover} />
               <input id={`iv${i}`} value={s.voiceover} onChange={(e) => editScene(i, 'voiceover', e.target.value)} maxLength={400} disabled={locked} placeholder="Nothing is said in this scene" />
               <Ideas ideas={s.voiceover_ideas} label="Pick a suggested line" onPick={(t) => editScene(i, 'voiceover', t)} disabled={locked} />
+              {sound.voice !== 'none' && (
+                <VoiceTiming scenes={board.scenes} i={i} name={(k) => shotName(board.scenes, k)} onScenes={(next) => setBoard({ ...board, scenes: next })} disabled={locked} />
+              )}
               <FieldLabel htmlFor={`it${i}`} text="On-screen text" help={HELP.on_screen_text} />
               <input id={`it${i}`} value={s.on_screen_text} onChange={(e) => editScene(i, 'on_screen_text', e.target.value)} maxLength={80} disabled={locked} placeholder="No text on screen" />
               <Ideas ideas={s.text_ideas} label="Pick a suggested text" onPick={(t) => editScene(i, 'on_screen_text', t)} disabled={locked} />
