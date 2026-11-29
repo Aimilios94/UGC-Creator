@@ -52,7 +52,8 @@ The full plan: [docs/plan/ugc-v2-full-plan.md](docs/plan/ugc-v2-full-plan.md).
 
 1. **Brief.** Add a product photo (optional) and say what it is and who it is for. You can also paste your own story or script.
 2. **Storyboard.** A vision LLM reads the photo and writes the scenes. You edit everything: the text, the length, the starting picture of each scene, the voiceover and on-screen text, how the scenes connect, and the first line. Nothing paid is made before you approve, and the price is shown first.
-3. **Pictures, then video.** Your real photo is edited into each scene's setting, so the product stays the same, then animated. Voice, music, captions and the end card are added, and every shape is cut.
+3. **Pictures, then video.** Your real photo is edited into each scene's setting, so the product stays the same, then animated.
+4. **The finished ad.** Voice, music, captions and the end card are added, and every shape is cut. The result page shows the video, the story and what each AI step cost.
 
 <table align="center">
   <tr>
