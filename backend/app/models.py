@@ -156,6 +156,9 @@ class Scene(SceneDraft):
     part: int = Field(default=0, ge=0, le=MAX_SCENES)
     join: Join = "flow"
     kind: ShotKind = "clip"
+    # Where the spoken line starts (owner, 29 Nov 2026): this many seconds after the scene starts. The
+    # line then runs on over the next shots that have no line of their own (`shots.voice_rooms`).
+    voice_delay_s: float = Field(default=0.0, ge=0, le=10)
 
 
 class Hook(BaseModel):

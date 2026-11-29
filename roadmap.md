@@ -5,6 +5,7 @@ The milestone plan is in [docs/plan/ugc-v2-full-plan.md](docs/plan/ugc-v2-full-p
 ## Now
 - **M1** ✅ secure base and first pipeline leg (merged and live, 19 Nov 2026).
 - **M2** ✅ full ads (merged and live, 28 Nov 2026, PR #5). Done: CI on current actions and a ruleset on `main` (D23); campaign brief, brand kit and the testimonial rule (D25); compose, voice and music (D26); the user-steered storyboard, pictures then video, 1–5 scenes, video length, continuous shot and style notes (D27–D29); every scene flows into the next, also with own pictures (D30); the prompt-to-ad strategy, all 6 phases (D31–D33: one fixed structure, the scene splitter, "AI's guess" marks, clips built within a budget with the user's words kept, up to 3 quick questions, story first, free cuts up to 20 shots, the same person in every shot, ads with no product photo); themes; cost per step and History; Sentry and the API docs page; the cleanup cron and "delete my data" (D34); README and repo presentation; the deploy with real-AI live checks. Before M2: a landing refresh in the v1 look (D24, PR #4).
+- **After M2 (28–29 Nov 2026):** the live API wakes in about 15 s and the page waits (PR #6); the worker has 4 GB for the final edit; the README shows a real ad from the live site with its video (PRs #7, #8; D35). Optional: one more README sample ad with a different product.
 - **Before 6 Jan 2027:** replace the voice model (OpenAI shuts `gpt-4o-mini-tts` down; D26).
 - Then: M3 judge + Hook Lab + Post Kit, M4 measured public MVP, then v2.1 (M5–M6).
 

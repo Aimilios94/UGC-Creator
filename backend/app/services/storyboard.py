@@ -19,6 +19,7 @@ from .scene_splitter import Split, fast_story, split_story
 from .shots import plan_joins, split_end_card
 from .styles import LABELS as STYLE_LABELS
 from .themes import theme_for, writer_block
+from .voice_place import place_whole_ad_line
 from .weak_spots import weak_spot
 
 PLATFORM_NAMES = {
@@ -95,6 +96,8 @@ Other rules:
   another idea. It can be a script (spoken lines), a shot list or visual description (camera, action,
   timings), or both:
   - spoken lines (dialogue, narration, quoted text) go into voiceover word for word, in order;
+  - one voiceover paragraph before or after all the shots is for the whole ad: put it whole in scene
+    1's voiceover (it runs on over the next shots); never lengthen a scene or hold a shot for it;
   - visual directions go into description, image_prompt and motion_prompt, keeping every detail the
     story gives (people, clothes, places, weather, light, colours, camera moves, timings), scene by
     scene in the story's order;
@@ -463,7 +466,10 @@ def write_storyboard(
     if fill_placeholders(scenes, brief.product_name) and data.get("split_note"):
         note = f'{data["split_note"]} Your product name is used where your story says "[Brand Name]".'
         data["split_note"] = note[:SPLIT_NOTE_MAX]
+    whole = place_whole_ad_line(scenes, brief.story)
     lines = [sc.get("voiceover") or "" for sc in scenes]
+    if whole is not None:
+        lines[whole] = ""  # the whole ad's line runs over every shot, so it sets no one scene's length
     if beats and len(scenes) == len(beats):
         # Scenes without seconds of their own share what the chosen length leaves after the timed
         # ones, or keep the writer's (D31). A timed scene is never stretched to reach the length.

@@ -159,6 +159,16 @@ Run on 28 Nov 2026: a local `pg_dump` of Neon first (`C:\dev\backups`, never upl
 5. Cleanup ([D34](../DECISIONS.md)): generate the cleanup token (never printed), add it to Secret Manager as `admin-token` (accessor `ugc-api` only) and `ADMIN_TOKEN=admin-token:latest` to the service's `--set-secrets`, and set the same value as the GitHub Actions secret `ADMIN_TOKEN` (`gh secret set ADMIN_TOKEN < file`, then delete the file). After the merge, run the `cleanup` workflow once by hand (Actions tab) and check it answers 200.
 6. Paid smoke runs on the live API, with the owner's go and limit: a 3-scene football ad with no photo (1.08 EUR, all 4 shapes) and a second with a voiceover and on-screen text in every scene (see CHANGELOG). Found: Cloud Run answers 411 to a POST with no body, so the cleanup workflow sends `-d ''`.
 
+After the deploy (28 Nov 2026, [D35](../DECISIONS.md)): the API runs the slim image `api:81c5f94` on gen2 with the CPU boost (revision `ugc-api-00012`); the worker job runs `backend:0a07507` with 4 GB (`gcloud run jobs update ugc-worker --region=europe-west4 --memory=4Gi`). The clearer ffmpeg error (PR #7) reaches the worker at its next image update.
+
+### README sample ads (screenshots and video)
+The README shows a real ad made on the live site (29 Nov 2026). For another sample:
+1. The owner makes the ad on the live site (paid, the owner's go) and saves screenshots in `local-handoff/readme-shots/` (local only): the brief, the story or storyboard (before approving), the price box, the result page, plus the 9:16 video.
+2. Crop the empty sides with Pillow (the backend venv has it) into `docs/screenshots/` as JPEG, about 60–150 KB each.
+3. Shrink the video under GitHub's 10 MB limit: `ffmpeg -i ad.mp4 -vf scale=720:1280:flags=lanczos -c:v libx264 -preset slow -crf 21 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart ad-readme.mp4`.
+4. The owner uploads it through a GitHub comment box (any PR or issue) and **posts the comment**: an upload stays private (404) until then. The bare `https://github.com/user-attachments/assets/...` link on its own line inside `<details>` becomes a player that starts closed.
+5. The README goes to `main` through a PR from `v2`. GitHub's rich diff shows the old and new versions together; check the final look at `blob/v2/README.md`.
+
 ### Error reports (Sentry)
 Sentry organization `aimilios-kamtsis` in the EU region (Frankfurt, `de.sentry.io`), projects `ugc-api` (FastAPI: the API and the worker, tagged `component`) and `ugc-web` (React). Errors only: no tracing, replay or logs, so the free plan is enough.
 - Locally: `SENTRY_DSN` in `backend/.env` and `VITE_SENTRY_DSN` in `frontend/.env` (both git-ignored); then `docker compose up -d --build api worker` and `docker compose restart frontend`. The API and worker log `error monitoring on`. Empty = off; tests and CI never set them.

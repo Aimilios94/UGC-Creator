@@ -574,3 +574,12 @@ select.ideas { margin-top: 6px; width: 100%; max-width: 100%; color: var(--text-
   border-radius: 999px; background: rgba(30, 27, 60, 0.95); border: 1px solid rgba(99, 102, 241, 0.5);
   color: var(--text-primary); font-size: 0.9rem; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
+
+/* Where a voiceover line starts and how far it runs (29 Nov 2026) */
+.voice-timing { margin-top: 8px; }
+.voice-timing-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.voice-timing-row .label-like { margin: 0; }
+.voice-timing-row input[type='number'] { width: 4.5rem; }
+.voice-timing-row select { width: auto; max-width: 14rem; }
+.voice-timing .flow-note { margin: 6px 0; }
+.voice-timing .clip-over p svg { vertical-align: -2px; }

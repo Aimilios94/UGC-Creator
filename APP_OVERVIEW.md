@@ -27,7 +27,7 @@ Brief → Storyboard → Generate → Review → Launch kit → Performance. Fro
 | v2.1 | Performance page, Ad Review, EU rules page, Ask assistant, batch runs |
 
 ## Architecture
-React/Vite frontend (Vercel) → FastAPI API (Cloud Run service) → Postgres jobs table (Neon, Frankfurt) as the queue → worker (Cloud Run Job, same image) → fal (image and video models), OpenAI (vision, text and, from M2, voice) → ffmpeg compose in the worker (M2) → private Google Cloud Storage bucket (europe-west4), served through signed expiring URLs.
+React/Vite frontend (Vercel) → FastAPI API (Cloud Run service) → Postgres jobs table (Neon, Frankfurt) as the queue → worker (Cloud Run Job, the same code; the API runs a slim image without ffmpeg and wakes from zero in about 15 s while the page waits, D35) → fal (image and video models), OpenAI (vision, text and, from M2, voice) → ffmpeg compose in the worker (M2) → private Google Cloud Storage bucket (europe-west4), served through signed expiring URLs.
 
 Live: site https://ugc-creator-delta.vercel.app, API https://ugc-api-1002867777166.europe-west4.run.app. Locally, Docker Compose runs the same pieces with mock providers.
 
