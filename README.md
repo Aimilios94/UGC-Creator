@@ -16,7 +16,7 @@
 > **Try it:** [v2, live](https://ugc-creator-delta.vercel.app) (making an ad needs an access code during early access) · [v1, the original n8n prototype (frozen)](https://ugc-creator-4a20yqpyc-aimilios-projects-21450502.vercel.app)
 
 <p align="center">
-  <img src="docs/screenshots/video.jpg" width="820" alt="The finished ad: every shape, the story, and what each AI step cost" />
+  <img src="docs/screenshots/video.jpg" width="640" alt="A real ad made on the live site: 8 scenes, 27 s, every shape, and what each AI step cost (2.84 EUR)" />
 </p>
 
 ## Status
@@ -29,7 +29,7 @@
 
 What M2 adds:
 
-- **Ads of 1 to 5 scenes** that follow your own story and length. Timestamps, scene headings, lists and paragraphs are all read into scenes.
+- **Ads of 1 to 20 shots** (fast 1–2 s cuts included) that follow your own story and length. Timestamps, scene headings, lists and paragraphs are all read into scenes.
 - **Up to 3 quick questions** when the brief is vague. Every gap the AI fills is marked "AI's guess", and you can edit it.
 - **Your words reach the video AI word for word.**
 - **One connected video**, where each scene flows into the next, or separate shots.
@@ -48,11 +48,12 @@ The full plan: [docs/plan/ugc-v2-full-plan.md](docs/plan/ugc-v2-full-plan.md).
 3. **Pictures, then video.** Your real photo is edited into each scene's setting, so the product stays the same, then animated. Voice, music, captions and the end card are added, and every shape is cut.
 
 <p align="center">
-  <img src="docs/screenshots/brief.jpg" width="49%" alt="The brief" />
-  <img src="docs/screenshots/storyboard.jpg" width="49%" alt="The storyboard: every scene editable, with its starting picture and price" />
+  <img src="docs/screenshots/brief.jpg" height="420" alt="The brief: a product photo, what it is, the platform, theme and length" />
+  <img src="docs/screenshots/storyboard.jpg" height="420" alt="The storyboard from your own story: shots, pacing rules and the voiceover, pasted as written" />
+  <img src="docs/screenshots/cost.jpg" height="420" alt="The price before anything paid is made: 7 pictures and 7 clips, 2.80 EUR, under the 5 EUR cap per ad" />
 </p>
 
-<sub>Screenshots from the local stack on mock AI: the product is a made-up drawing, and no AI or money was used.</sub>
+<sub>Screenshots of a real ad made on the live site with the real AI (29 Nov 2026): the brief, the story pasted in, the price shown before approving, and the result above.</sub>
 
 ## How it is built
 
