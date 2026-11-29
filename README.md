@@ -19,9 +19,12 @@
   <img src="docs/screenshots/video.jpg" width="640" alt="A real ad made on the live site: 8 scenes, 27 s, every shape, and what each AI step cost (2.84 EUR)" />
 </p>
 
-**The ad itself** (9:16, 27 s, sound on), made on the live site from one product photo and a pasted story:
+<details>
+<summary><b>▶ Watch the ad</b> (9:16, 27 s, sound on), made on the live site from one product photo and a pasted story</summary>
 
 https://github.com/user-attachments/assets/c7fc6d21-55d2-4c54-a7e7-1de98fc5dbb4
+
+</details>
 
 ## Status
 
