@@ -380,6 +380,9 @@ def build_clip(
     # on the bench, the acting line still said "tosses" and the writer's timeline still "juggles").
     safe = not weak_spot(action)
     intent_text = card.intent.value if card.intent.locked or not safe else _drop_weak(card.intent.value)
+    mains = {p.id for p in sheet.people if p.role == "main"}
+    if not card.intent.locked and not any(i in mains for i in card.who.ids):
+        intent_text = ""  # an acting line is for a main person; a product-only shot has none (projector test)
     if safe and not timeline_mine:
         timeline = _drop_weak(timeline)
     # A guessed camera only when nothing else says how the shot moves.

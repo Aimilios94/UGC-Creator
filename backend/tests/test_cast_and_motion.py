@@ -262,3 +262,13 @@ def test_text_on_screen_lines_are_never_filmed():
 
     text = 'Visual: a tent at night, a movie on the wall.\nText on screen: "Fits in your backpack."'
     assert film_only(text) == "Visual: a tent at night, a movie on the wall."
+
+
+def test_a_shot_with_no_main_person_gets_no_acting_line():
+    card = SceneCard(
+        who=CastRefs(ids=["product"]),
+        action=guess("the projector glows in the open trunk"),
+        intent=guess("product (no person) wants to demonstrate portability: camera shows compact size"),
+    )
+    clip = clip_prompt(_scene(seconds=4), card=card, sheet=_sheet(), idx=0, count=2)
+    assert "wants to demonstrate" not in clip.text
