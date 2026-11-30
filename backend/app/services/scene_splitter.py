@@ -70,6 +70,18 @@ _NOTE_LABEL = re.compile(
     r"continuity|consistency|wardrobe|clothes|outfit|aspect ratio|negative|avoid)\b[^:\n]{0,30}[:\-–—]",
     re.I,
 )
+# "0–4s — Setup 1", "4-8 s:", "8 to 12 sec": a scene's time range in seconds at a line start (the
+# owner's projector story, 30 Nov 2026). Read as "0:00–0:04" so the time-range shape finds it.
+_SEC_RANGE = re.compile(
+    r"^([ \t>#*_•-]*)(\d{1,3})\s*(?:s|secs?|seconds?)?\s*(?:[-–—]|to)\s*(\d{1,3})\s*(?:s|secs?|seconds?)\b",
+    re.I | re.M,
+)
+# A labelled line inside a scene that is not for the camera: its on-screen text or spoken line.
+_SHOWN_LINE = re.compile(
+    r"^[ \t>#*_•-]*(?:(?:on[\s-]?screen\s+)?text(?:\s+on[\s-]?screen|\s+overlay)?|caption|super)\s*:\s*(.+)$",
+    re.I | re.M,
+)
+_SAID_LINE = re.compile(r"^[ \t>#*_•-]*(?:voice[\s-]?over|vo|v\.o\.|narration|narrator)\s*:\s*(.+)$", re.I | re.M)
 _CUT_TO = re.compile(r"[,;]?\s*\b(?:and\s+then\s+|then\s+|and\s+)?(?:hard\s+)?cut(?:s|ting)?\s+to\b[:,]?\s*", re.I)
 
 
@@ -81,6 +93,8 @@ class Beat:
     part: int = 0  # the part of the story it comes from (shots cut from one part share it)
     join: str = ""  # "cut" when the story cuts to this shot
     card: bool = False  # the story's own end card (a logo or brand reveal on screen)
+    shown: str = ""  # the story's own on-screen text for this scene ("Text on screen: ...")
+    said: str = ""  # the story's own spoken line for this scene ("Voiceover: ...")
 
 
 @dataclass
@@ -121,8 +135,19 @@ def _secs(stamp: str) -> float:
     return int(m) * 60 + float(s)
 
 
+def _stamp(n: str) -> str:
+    return f"{int(n) // 60}:{int(n) % 60:02d}"
+
+
+def _seconds_as_stamps(story: str) -> str:
+    """ "0–4s" ranges at line starts as "0:00–0:04", when the story has at least two of them."""
+    if len(_SEC_RANGE.findall(story)) < 2:
+        return story
+    return _SEC_RANGE.sub(lambda m: f"{m.group(1)}{_stamp(m.group(2))}–{_stamp(m.group(3))}", story)
+
+
 def _time_ranges(story: str) -> Split | None:
-    text = _BRACKETED.sub(r"\1", _BULLET.sub("", story))
+    text = _BRACKETED.sub(r"\1", _BULLET.sub("", _seconds_as_stamps(story)))
     pieces = [p.strip() for p in _BEAT_START.split(text) if p.strip()]
     notes = [p for p in pieces if not _RANGE.match(p)]
     timed = [p for p in pieces if _RANGE.match(p)]
@@ -420,6 +445,25 @@ def _split_cuts(split: Split) -> None:
     split.beats = out
 
 
+def _unquote(text: str) -> str:
+    return text.strip().strip("\"“”'‘’").strip()
+
+
+def _lift_lines(split: Split) -> None:
+    """ "Text on screen: ..." and "Voiceover: ..." lines inside a scene are its on-screen text and
+    spoken line, never part of what is filmed (the video AI would try to draw the words)."""
+    for beat in split.beats:
+        shown = [_unquote(m.group(1)) for m in _SHOWN_LINE.finditer(beat.text)]
+        said = [m.group(1).strip() for m in _SAID_LINE.finditer(beat.text)]
+        if not (shown or said):
+            continue
+        rest = _SAID_LINE.sub("", _SHOWN_LINE.sub("", beat.text))
+        rest = re.sub(r"\n\s*\n(?:\s*\n)+", "\n\n", rest).strip()
+        if not rest:
+            continue  # a scene that is only words on screen keeps them (an end card, a title)
+        beat.text, beat.shown, beat.said = rest, " ".join(x for x in shown if x), " ".join(said)
+
+
 def _paragraphs(story: str) -> list[str]:
     return [p.strip() for p in re.split(r"\n\s*\n", story) if p.strip()]
 
@@ -438,6 +482,7 @@ def split_story(story: str) -> Split:
             _split_cuts(found)
             _split_montage(found)
             _mark_card(found)
+            _lift_lines(found)
             # Repeated messages (two cuts in one scene) are said once.
             found.messages = list(dict.fromkeys(found.messages))
             return found

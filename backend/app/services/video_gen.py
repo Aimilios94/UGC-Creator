@@ -25,6 +25,7 @@ from .media_cache import cache_key
 from .providers.media import InputImage, MediaRequest
 from .styles import VIDEO as VIDEO_STYLE
 from .styles import VIDEO_NEGATIVE
+from .weak_spots import weak_spot
 
 MAX_PROMPT = 2500  # Kling's prompt limit (fal OpenAPI schema `maxLength`, checked 20 and 21 Nov 2026)
 FLOW_MAX = 230  # each of "starts", "ends" and "keep_same" in a clip, at most (D30)
@@ -196,17 +197,28 @@ _SPOKEN = re.compile(
     re.I,
 )
 _SOUND = re.compile(r"\b(?:audio|sound|sfx|music)\s*:\s*[^;.]*[;.]?", re.I)
+# "Text on screen: ..." in an edited scene text: the words are added in the edit, never filmed.
+_SHOWN = re.compile(
+    r"^[ \t>#*_•-]*(?:(?:on[\s-]?screen\s+)?text(?:\s+on[\s-]?screen|\s+overlay)?|caption|super)\s*:[^\n]*$",
+    re.I | re.M,
+)
 _ACCOMPANIED = re.compile(r",?\s*accompanied by (?:a |an |the )?[^;.]*(?:thud|beat|sound|music|bass|hit)\b[^;.]*", re.I)
 
 
 def film_only(text: str) -> str:
     """The scene's text without what the camera cannot film: spoken lines (they are the voiceover)
     and sound cues. Everything else stays word for word."""
-    out = _SOUND.sub("", _ACCOMPANIED.sub("", _SPOKEN.sub("", text)))
+    out = _SOUND.sub("", _ACCOMPANIED.sub("", _SPOKEN.sub("", _SHOWN.sub("", text))))
     out = re.sub(r"\s*;\s*(?=[;.]|$)", "", out)
     out = re.sub(r"\s*;\s+(?=[A-Z])", ". ", out)  # "hands; She smiles" once the line between is gone
     out = re.sub(r"\s{2,}", " ", out)
-    return out.strip(" ;,")
+    return out.strip().strip(" ;,")
+
+
+def _drop_weak(text: str) -> str:
+    """The guessed text without its sentences or clauses that name a Kling weak spot."""
+    parts = re.split(r"(?<=[.;])\s+", (text or "").strip())
+    return " ".join(p for p in parts if p and not weak_spot(p)).strip()
 
 
 def max_beats(seconds: int) -> int:
@@ -362,13 +374,21 @@ def build_clip(
         timeline = ""
     if not timeline_mine and (scene.edited or too_many_beats(timeline, scene.duration_s)):
         timeline = ""  # D37: one action with its end, not a rushed plan; an edit outdates the writer's
+    if not timeline_mine and scene.duration_s <= 3:
+        timeline = ""  # 3 s or less: the action alone, never a second telling of it (Volt test, 29 Nov)
+    # A guessed line never brings back a move the action left out (Volt test: the swap placed the can
+    # on the bench, the acting line still said "tosses" and the writer's timeline still "juggles").
+    safe = not weak_spot(action)
+    intent_text = card.intent.value if card.intent.locked or not safe else _drop_weak(card.intent.value)
+    if safe and not timeline_mine:
+        timeline = _drop_weak(timeline)
     # A guessed camera only when nothing else says how the shot moves.
     camera = card.camera.value.strip() if (card.camera.locked or not (timeline or timed)) else ""
     camera = f"Camera: {_sentence(camera)}" if camera else ""
     raw = {"action": len(action), "timeline": len(timeline)}  # the user's own text, as typed
     action, timeline = _sentence(action, mine=True), _sentence(timeline, mine=timeline_mine)
     # D38: the acting line (what each main person wants now, the eyes' task) right after the action.
-    intent = _sentence(card.intent.value, mine=card.intent.locked) if not card.intent.empty else ""
+    intent = _sentence(intent_text, mine=card.intent.locked) if intent_text.strip() else ""
 
     who = _who_part(card, sheet, WHO_MAX)
     starts = scene.starts.strip() if continuous and idx > 0 and flows_in else ""
@@ -379,6 +399,8 @@ def build_clip(
         ends = card.end.value.strip()  # how the ad ends
     elif not ends and not timeline and not card.end.empty and not scene.edited:
         ends = card.end.value.strip()  # one action, with the moment it ends on (D37)
+    if safe and not card.end.locked:
+        ends = _drop_weak(ends)
     place = _place_part(card, sheet, PLACE_MAX)
 
     def flow(n: int) -> str:

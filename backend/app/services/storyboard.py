@@ -468,6 +468,13 @@ def write_storyboard(
         [len(sc.get("text_ideas") or []) for sc in scenes],
     )
     keep_users_lines(scenes, brief.story)
+    if beats and len(scenes) == len(beats):
+        # The story's own "Text on screen:" and "Voiceover:" lines, read in code (projector story, 30 Nov).
+        for scene, beat in zip(scenes, beats, strict=True):
+            if beat.shown:
+                scene["on_screen_text"] = beat.shown[:80]
+            if beat.said:
+                scene["voiceover"] = beat.said[:400]
     if fill_placeholders(scenes, brief.product_name) and data.get("split_note"):
         note = f'{data["split_note"]} Your product name is used where your story says "[Brand Name]".'
         data["split_note"] = note[:SPLIT_NOTE_MAX]

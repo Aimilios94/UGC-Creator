@@ -229,3 +229,36 @@ def test_at_most_four_main_people_and_the_users_switch_wins():
     edit.sheet.people[1].role = "background"
     merged = merge_structure(ad, edit)
     assert merged.sheet.people[1].role == "background" and merged.sheet.people[1].role_source == "user"
+
+
+# --- 7. after the Volt test (29 Nov) and the projector story (30 Nov) ------------------------------
+def test_a_3_s_shot_never_gets_the_writers_movement_even_without_time_marks():
+    """The handoff and juggling shots had the movement written twice; the second copy brought the
+    removed juggling back."""
+    card = SceneCard(who=CastRefs(ids=["P1", "product"]), action=guess("she rests a foot on the ball, can raised"))
+    scene = _scene(seconds=3)
+    scene.motion_prompt = "Camera dollies in as she juggles the ball once, traps it and raises the can."
+    clip = clip_prompt(scene, card=card, sheet=_sheet(), idx=0, count=2)
+    assert "juggles" not in clip.text and "dollies in" not in clip.text
+
+
+def test_a_guessed_line_never_brings_back_a_move_the_action_left_out():
+    card = SceneCard(
+        who=CastRefs(ids=["P1", "P2", "product"]),
+        action=guess("the lead places the can upright on the bench; her teammate picks it up"),
+        intent=guess("P1 wants to pass the boost: eyes on P2 as she tosses; P2 wants to show it: eyes on the can"),
+        end=guess("P2 holds the can up, label to the camera"),
+    )
+    scene = _scene(seconds=5)
+    scene.motion_prompt = "0-2 s: she places the can. 2-5 s: P2 catches it and holds it up."
+    clip = clip_prompt(scene, card=card, sheet=_sheet(), idx=0, count=2)
+    assert "tosses" not in clip.text and "catches" not in clip.text
+    assert "P2 wants to show it: eyes on the can" in clip.text
+    assert "she places the can" in clip.text
+
+
+def test_text_on_screen_lines_are_never_filmed():
+    from app.services.video_gen import film_only
+
+    text = 'Visual: a tent at night, a movie on the wall.\nText on screen: "Fits in your backpack."'
+    assert film_only(text) == "Visual: a tent at night, a movie on the wall."

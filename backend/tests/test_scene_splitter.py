@@ -183,3 +183,24 @@ def test_the_storyboard_says_how_the_story_was_read():
     assert board.split_note.startswith("The scenes follow your scene headings, in your words")
     assert board.notes == "Style: neon night."
     assert _write("guy wearing my hoodie in the rain").split_note == ""
+
+
+def test_seconds_ranges_and_labelled_text_lines():
+    """The owner's projector story (30 Nov 2026): "0–4s — Setup 1" was not read as a time range, so
+    the writer merged two places into one 4 s clip and the on-screen lines became suggestions."""
+    story = (
+        "0–4s — Setup 1: Empty Living Room\n\nVisual: someone sets the projector on a box.\n\n"
+        "Voiceover: Cinema anywhere.\n\n"
+        'Text on screen: "Moved in with no TV? No problem."\n\n'
+        "4–8s — Setup 2: Bedroom Ceiling\n\nVisual: someone lies in bed watching the ceiling.\n\n"
+        'Text on screen: "Turn your ceiling into a cinema."\n\n'
+        "8-12 s — Setup 3: Tent\n\nVisual: a tent glows at night."
+    )
+    split = split_story(story)
+    assert split.shape == "time_ranges" and [b.seconds for b in split.beats] == [4, 4, 4]
+    shown = [b.shown for b in split.beats]
+    assert shown == ["Moved in with no TV? No problem.", "Turn your ceiling into a cinema.", ""]
+    assert split.beats[0].said == "Cinema anywhere."
+    assert all("Text on screen" not in b.text and "Voiceover" not in b.text for b in split.beats)
+    # One range is a moment, not a list of scenes.
+    assert split_story("A 0-4s shot of a can on a table.\n\nIt glows.").shape != "time_ranges"
