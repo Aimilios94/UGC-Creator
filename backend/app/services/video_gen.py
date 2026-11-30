@@ -19,7 +19,7 @@ import re
 from dataclasses import dataclass, field
 
 from ..models import Scene, render_seconds
-from .image_gen import PlannedRender
+from .image_gen import PlannedRender, shot_light
 from .llm_trace import Usage
 from .media_cache import cache_key
 from .providers.media import InputImage, MediaRequest
@@ -291,6 +291,8 @@ def _who_part(card, sheet, room: int) -> str:
         product = "Product: " + sheet.product.value.strip().rstrip(".") + "." if not sheet.product.empty else ""
         if not sheet.product_unseen.empty:
             product += " " + sheet.product_unseen.value.strip()
+        if "product" in card.who.ids and not sheet.product_use.empty:
+            product = f"In use: {sheet.product_use.value.strip().rstrip('.')}. " + product
     count = {1: "one person", 2: "two people", 3: "three people"}.get(len(lines), f"{len(lines)} people")
     people_txt = (f"In shot, exactly {count}: " + "; ".join(lines) + ".") if lines else ""
     if lines:
@@ -329,7 +331,7 @@ def _place_part(card, sheet, room: int) -> str:
     """Place, light and look, most important first, within the room."""
     place = card.place_change.value.strip() or sheet.place.value.strip()
     bits = [f"Place: {place}" if place else ""]
-    bits += [sheet.time_light.value.strip(), sheet.look.value.strip(), sheet.camera_style.value.strip()]
+    bits += [shot_light(card, sheet), sheet.look.value.strip(), sheet.camera_style.value.strip()]
     out = ""
     for b in (_sentence(b) for b in bits if b):
         nxt = f"{out} {b}" if out else b

@@ -15,8 +15,13 @@ One paragraph of 80 to 150 words, in this order:
 6. the visual style.
 
 ## Product fidelity
-- With a product photo: keep the product exactly as in the photo: same shape, proportions,
-  colours, logo and printed text.
+- With a product photo: keep the product's design exactly as in the photo: same shape, proportions,
+  colours, logo and printed text. Its angle and position follow the scene, never the photo's angle.
+- A product that does something (projects, lights up, sprays, plays) is shown working the right way
+  round, with its result in view: a projector's lens faces the wall or screen and the picture is
+  there. The sheet's "Product in use" line says how it works; code adds it to every shot with the
+  product (the projector test, 30 Nov 2026: the lens faced the camera in every shot).
+- With a light listed per place ("night for the tent, dusk for the car"), each shot gets only its own.
 - Without a product photo: draw the product from the written description only. Do not add
   logos or text that the description does not give.
 

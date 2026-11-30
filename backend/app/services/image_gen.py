@@ -6,6 +6,7 @@ takes the clip's ratio from its input image.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from ..models import Scene
@@ -15,8 +16,9 @@ from .providers.media import InputImage, MediaRequest
 from .styles import IMAGE as IMAGE_STYLE
 
 FIDELITY = (
-    " Keep the product from the reference photo exactly the same: same shape, proportions, colours, logo"
-    " and packaging text. Add no other text, letters, signs or captions anywhere in the image."
+    " Keep the product's design from the reference photo exactly the same: same shape, proportions, colours,"
+    " logo and packaging text. Its angle and position follow this scene, never the photo's angle."
+    " Add no other text, letters, signs or captions anywhere in the image."
 )
 # No product photo (strategy plan A6): the first picture is made from the product as the user
 # described it, and that picture is the product's reference for every later one.
@@ -79,6 +81,7 @@ def plan_scene_image(
     world: str | None = None,
     headcount: int = 0,
     background: str = "",
+    product_use: str = "",
 ) -> PlannedRender:
     """`keep_same` is set in a continuous shot (D30): then the picture is also the scene's first moment
     as the continuity check wrote it, with what stays the same in every scene. A shot after a cut
@@ -107,7 +110,8 @@ def plan_scene_image(
         prompt += (f" Exactly {count} in this shot: " if headcount else " People in this shot: ") + cast.strip()
         prompt += "" if prompt.endswith(".") else "."
     if background.strip():
-        prompt += f" Only in the background, small and out of focus behind them: {background.strip()}."
+        behind = " behind them" if headcount else ""  # a shot with no main person has no "them"
+        prompt += f" Only in the background, small and out of focus{behind}: {background.strip()}."
     for name in in_photo:
         prompt += (
             f" Reference photo 1 also shows {name}: keep exactly the same person (face, skin tone, hair, age and"
@@ -130,6 +134,8 @@ def plan_scene_image(
             prompt += " Same in every scene: " + keep_same.strip()
     if notes.strip():  # with a sheet, only notes the user changed after the scenes were written (D37)
         prompt += " Style and world for the whole ad: " + notes.strip()
+    if product_use.strip():
+        prompt += " The product in use: " + product_use.strip().rstrip(".") + "."
     line = {"photo": FIDELITY, "picture": FROM_FIRST, "text": FROM_TEXT}[product_from]
     prompt += line.format(product=product_text.strip().rstrip(".") or "as in the brief")
     prompt += " " + IMAGE_STYLE.get(style, IMAGE_STYLE["realistic"])
@@ -212,12 +218,39 @@ def plan_extend_image(
     )
 
 
+_WORD = re.compile(r"[a-z]{4,}")
+
+
+def shot_light(card, sheet) -> str:
+    """The sheet's time and light for this shot. A sheet that lists one light per place ("varied:
+    daytime for the apartment, night for the backyard and tent") gives each shot only its own part
+    (the projector test, 30 Nov 2026: every shot got the whole list)."""
+    light = sheet.time_light.value.strip()
+    body = re.sub(r"^\s*(?:varied|varies|various|mixed|mix)\s*:\s*", "", light, flags=re.I)
+    parts = [p.strip() for p in re.split(r"[;,]", body) if p.strip()]
+    per_place = [p for p in parts if re.search(r"\sfor\s", p, re.I)]
+    if card is None or len(per_place) < 2:
+        return light
+    here = set(_WORD.findall(f"{card.place_change.value} {card.text.value} {card.action.value}".lower()))
+    hit = [
+        p for p in per_place if set(_WORD.findall(re.split(r"\sfor\s", p, maxsplit=1, flags=re.I)[1].lower())) & here
+    ]
+    return "; ".join(hit) if hit else light
+
+
+def product_use_line(card, sheet) -> str:
+    """How the product works and faces in use, for a shot it is in (the sheet's product_use)."""
+    if sheet is None or card is None or "product" not in card.who.ids:
+        return ""
+    return sheet.product_use.value.strip()
+
+
 def world_line(card, sheet) -> str:
     """The shot's place, light and look from the cast and world sheet (D37): no people in it."""
     if sheet is None:
         return ""
     place = (card.place_change.value.strip() if card is not None else "") or sheet.place.value.strip()
-    bits = [place, sheet.time_light.value.strip(), sheet.look.value.strip()]
+    bits = [place, shot_light(card, sheet), sheet.look.value.strip()]
     return ". ".join(b.rstrip(".") for b in bits if b)
 
 

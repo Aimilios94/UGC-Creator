@@ -145,7 +145,10 @@ def mock_storyboard(brief: dict) -> dict:
     """A detailed, schema-valid storyboard built from the brief, as the real model is asked to write."""
     name = brief.get("product_name", "the product")
     offer = brief.get("offer") or ""
-    keep = f"Keep {name} exactly as in the reference photo: same shape, colours, logo and packaging text."
+    keep = (
+        f"Keep the design of {name} exactly as in the reference photo: same shape, colours, logo and packaging"
+        " text; its angle follows the scene."
+    )
     parts = brief.get("_beats") or _story_parts(brief.get("story") or "")
     lines = [
         f"Stop scrolling: this is {name}.",
@@ -449,6 +452,7 @@ def mock_slots(brief: dict) -> dict:
             "people": people,
             "place": _mock_place(story),
             "time_light": _mock_time(story),
+            "product_use": {"value": _mock_use(story)},
             "look": {"value": "realistic phone video"},
             "camera_style": {"value": "handheld phone, UGC feel"},
             "never": {"value": "no text, no other brands"},
@@ -456,6 +460,16 @@ def mock_slots(brief: dict) -> dict:
         "scenes": cards,
         "questions": questions,
     }
+
+
+def _mock_use(story: str) -> str:
+    """How a product that does something works in use (mock only: projectors and lamps)."""
+    s = (story or "").lower()
+    if "project" in s:
+        return "the lens points at the wall or screen it projects on; a bright picture appears there"
+    if "lamp" in s or "light up" in s:
+        return "the light points at what it lights; that area glows"
+    return ""
 
 
 def mock_add_scenes(brief: dict) -> dict:

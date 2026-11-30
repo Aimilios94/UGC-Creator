@@ -41,6 +41,7 @@ from .image_gen import (
     plan_extend_image,
     plan_person_image,
     plan_scene_image,
+    product_use_line,
     world_line,
 )
 from .llm_trace import Usage, cost_usd, usd_to_eur
@@ -1096,6 +1097,7 @@ def run_job(ctx: Context, job: dict) -> None:
                     world=world_line(card, sheet) if sheet is not None else None,
                     headcount=len(who),
                     background=background_line(card, sheet),
+                    product_use=product_use_line(card, sheet),
                 )
 
             image = run_media_stage(ctx, job, "image", idx, plan_image)

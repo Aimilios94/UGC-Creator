@@ -46,8 +46,12 @@ image_prompt (80-150 words), one detailed paragraph covering, in this order:
 - lighting: source, direction, softness, colour temperature;
 - colour palette and mood;
 - the visual style given in the prompt.
-It must end by asking to keep the product's shape, colours, logo and packaging text exactly as in the
-reference photo (with no product photo: exactly as the brief describes the product). Never ask for
+When the product does something in the scene (projects, lights up, sprays, plays), show it working the
+right way round with its result in view: a projector's lens faces the wall or screen and the picture is
+there, a lamp lights what it points at (the sheet's product_use says how it works). Its angle and position
+follow the scene, never the photo's angle. It must end by asking to keep the product's design (shape,
+colours, logo and packaging text) exactly as in the reference photo (with no product photo: exactly as
+the brief describes the product). Never ask for
 written words, captions, signs, labels or logos other than those printed on the product: on-screen
 text is added later, in editing.
 
@@ -184,6 +188,10 @@ def target_scenes(
     return None
 
 
+# The sheet slots the writer reads (the product's own look is given apart).
+WRITER_SHEET = ("product_unseen", "product_use", "place", "time_light", "look", "camera_style", "never")
+
+
 def _plain(text: str) -> str:
     return re.sub(r"[\s\"“”'‘’]+", " ", (text or "").casefold()).strip(" .!?,")
 
@@ -275,10 +283,8 @@ def sheet_block(structure: AdStructure) -> str:
             {"id": p.id, "label": p.label, "look": p.look.value, "clothes": p.clothes.value, "unseen": p.unseen.value}
             for p in sh.people
         ],
-        **{name: getattr(sh, name).value for name in ("product_unseen", "place", "time_light", "look",
-                                                       "camera_style", "never")},
-        "guessed": [name for name in ("product_unseen", "place", "time_light", "look", "camera_style", "never")
-                    if getattr(sh, name).source == "ai_guess" and getattr(sh, name).value],
+        **{name: getattr(sh, name).value for name in WRITER_SHEET},
+        "guessed": [n for n in WRITER_SHEET if getattr(sh, n).source == "ai_guess" and getattr(sh, n).value],
         "answers": {q.slot: q.answer for q in structure.questions if q.answer},
         "scenes": [
             {"scene": i + 1, "who": sc.who.ids, "action": sc.text.value or sc.action.value,

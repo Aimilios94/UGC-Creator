@@ -387,6 +387,7 @@ function Mark({ source }) {
 const SHEET_ROWS = [
   ['product', 'Product'],
   ['product_unseen', 'Product, not in the photo'],
+  ['product_use', 'Product in use'],
   ['place', 'Place'],
   ['time_light', 'Time and light'],
   ['look', 'Look'],

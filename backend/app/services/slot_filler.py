@@ -80,6 +80,9 @@ class PersonOut(BaseModel):
 
 class SheetOut(BaseModel):
     product_unseen: SlotOut = Field(default_factory=SlotOut, description="Product details the photo does not show")
+    product_use: SlotOut = Field(
+        default_factory=SlotOut, description="How the product works and which way it faces when in use"
+    )
     people: list[PersonOut] = Field(default_factory=list, max_length=6)
     place: SlotOut = Field(default_factory=SlotOut)
     time_light: SlotOut = Field(default_factory=SlotOut, description="Time of day, light source, mood")
@@ -150,7 +153,11 @@ Read the user's brief, the photo analysis and the user's story into the structur
   The product's own look is given in code:
   do not describe it. product_unseen: only visible details the photo or the user's text cannot show
   (the back, the inside, the other side), never facts the user did not give (sizes, capacity,
-  materials, features, claims); empty when there are none.
+  materials, features, claims); empty when there are none. product_use: when the product does
+  something in the ad (projects, lights up, sprays, plays, shows a screen), how it works and which way
+  it faces in use, as a camera would see it ("the lens points at the wall or screen it projects on; a
+  bright picture appears there"; "the nozzle points at the skin; the mist goes onto it"); empty for a
+  product that is only worn, held or drunk.
 - When the <analysis> says a face is visible (face_visible), that person is in the ad: set photo_person
   to their id (usually P1, the main person) and give them an entry; leave their look to the photo.
   Set "none" only when the story clearly describes someone else (another gender, age or a named person).
@@ -371,6 +378,7 @@ def build_structure(
     sheet = CastSheet(
         product=product,
         product_unseen=_slot(s.product_unseen, text, words),
+        product_use=_slot(s.product_use, text, words),
         people=people,
         place=_slot(s.place, text, words),
         time_light=_slot(s.time_light, text, words),

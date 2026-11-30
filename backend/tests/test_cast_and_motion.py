@@ -272,3 +272,40 @@ def test_a_shot_with_no_main_person_gets_no_acting_line():
     )
     clip = clip_prompt(_scene(seconds=4), card=card, sheet=_sheet(), idx=0, count=2)
     assert "wants to demonstrate" not in clip.text
+
+
+# --- 8. the projector test (30 Nov): the product working the right way, each shot its own light ----
+def test_a_working_product_says_how_it_faces_and_never_copies_the_photos_angle():
+    from app.services.image_gen import product_use_line
+
+    sheet = _sheet(LEAD)
+    sheet.product_use = guess("the lens points at the wall it projects on; a bright picture appears there")
+    card = SceneCard(who=CastRefs(ids=["P1", "product"]), action=guess("she sets the projector on a box"))
+    pic = plan_scene_image(
+        model="fal-ai/nano-banana/edit", scene=_scene(), aspect_ratio="9:16", seed=1,
+        product=InputImage(b"x", "image/jpeg"), product_sha256="s", world=world_line(card, sheet),
+        product_use=product_use_line(card, sheet),
+    ).request.arguments["prompt"]  # fmt: skip
+    assert "The product in use: the lens points at the wall it projects on" in pic
+    assert "never the photo's angle" in pic
+    clip = clip_prompt(_scene(seconds=4), card=card, sheet=sheet, idx=0, count=2)
+    assert "In use: the lens points at the wall" in clip.text
+    # a shot without the product gets no such line
+    assert product_use_line(SceneCard(who=CastRefs(ids=["P1"])), sheet) == ""
+
+
+def test_each_shot_gets_only_its_own_light_from_a_per_place_list():
+    from app.services.image_gen import shot_light
+
+    sheet = _sheet()
+    sheet.time_light = guess(
+        "varied: daytime for apartment, dark with fairy lights for bedroom, night for backyard and tent, dusk for car"
+    )
+    tent = SceneCard(place_change=guess("Inside a Camping Tent"))
+    assert shot_light(tent, sheet) == "night for backyard and tent"
+    assert (
+        shot_light(SceneCard(place_change=guess("Cozy Bedroom Ceiling")), sheet) == "dark with fairy lights for bedroom"
+    )
+    # one light for the whole ad stays whole
+    sheet.time_light = guess("golden hour, warm side light from the left")
+    assert shot_light(tent, sheet) == "golden hour, warm side light from the left"

@@ -72,6 +72,9 @@ class CastSheet(BaseModel):
 
     product: Slot = Field(default_factory=guess)  # exact look: from the photo reader, or the brief with no photo
     product_unseen: Slot = Field(default_factory=guess)  # details the photo does not show
+    # How the product works and which way it faces in use ("the lens points at the surface it projects
+    # on; the picture appears there"): the projector test (30 Nov 2026) faced the camera in every shot.
+    product_use: Slot = Field(default_factory=guess)
     people: list[Person] = Field(default_factory=list, max_length=6)
     place: Slot = Field(default_factory=guess)
     time_light: Slot = Field(default_factory=guess)  # time of day, light source, mood
@@ -155,7 +158,7 @@ SCENE_SLOTS = (
     "text", "action", "camera", "timeline", "start", "end", "product_moment",
     "place_change", "spoken_line", "headline", "avoid", "intent",
 )  # fmt: skip
-SHEET_SLOTS = ("product", "product_unseen", "place", "time_light", "look", "camera_style", "never")
+SHEET_SLOTS = ("product", "product_unseen", "product_use", "place", "time_light", "look", "camera_style", "never")
 PERSON_SLOTS = ("look", "clothes", "unseen")
 
 
